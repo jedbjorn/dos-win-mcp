@@ -2,7 +2,7 @@
 
 Drive a signed-in Windows development VM from an MCP client over SSH. One Python call can query a UI Automation tree, filter a table, drive a dialog, and return JSON and PNG evidence. Start an MP4 recording before a workflow and retrieve it after the last check.
 
-[Watch a 5.7-second fixture recording from W10C](docs/evidence/fixture-dialog.mp4).
+[Watch a 5.7-second fixture recording](docs/evidence/fixture-dialog.mp4) or [read the W10C verification results](docs/evidence/README.md).
 
 ## Connect over SSH
 
