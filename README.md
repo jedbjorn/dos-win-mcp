@@ -1,5 +1,80 @@
 # dos-win-mcp
 
+Drive a signed-in Windows development VM from an MCP client over SSH. One Python call can query a UI Automation tree, filter a table, drive a dialog, and return JSON and PNG evidence. Start an MP4 recording before a workflow and retrieve it after the last check.
+
+[Watch a 5.7-second fixture recording from W10C](docs/evidence/fixture-dialog.mp4).
+
+## Connect over SSH
+
+In a checkout on the Windows guest, install into the Python environment you want agents to use. From PowerShell in that checkout, run
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+```
+
+Sign in to the guest desktop with the same Windows account used for SSH. Configure the MCP client on the development host to start SSH with no terminal. This example assumes a guest checkout at `C:\dev\dos-win-mcp` and an SSH host alias named `w10c`.
+
+```json
+{
+  "mcpServers": {
+    "windows": {
+      "command": "ssh",
+      "args": ["-T", "-o", "BatchMode=yes", "w10c", "C:\\dev\\dos-win-mcp\\.venv\\Scripts\\dos-win-mcp.exe attach"]
+    }
+  }
+}
+```
+
+If `dos-win-mcp` is on the remote SSH user's PATH, the remote command is simply `dos-win-mcp attach`. On first attach, a per-user on-demand scheduled task starts the service on the interactive desktop. Later SSH connections reuse it. The launcher writes diagnostics to stderr and logs to `%LOCALAPPDATA%\dos-win-mcp`. Scripts use the service user's Windows token, filesystem, native APIs, subprocesses and installed Python packages. This deployment assumes a single trusted development user. Local processes and users allowed to forward the guest loopback endpoint can submit scripts as that service user.
+
+For a first call, submit `execute_script` with `{"source":"emit.data(win.windows()); emit.image(win.capture(resize=(640,360)))"}`. Read `winmcp://reference/api` for the [Python API](src/dos_win_mcp/reference.md).
+
+### Connection smoke test
+
+Install the checkout on the development host in a Python environment, then run
+
+```sh
+python scripts/smoke.py --ssh w10c --remote-command 'C:\dev\dos-win-mcp\.venv\Scripts\dos-win-mcp.exe attach'
+```
+
+The smoke client checks discovery, a window query and a decodable PNG in one call, then reconnects to look up that run. Clients with HTTP support can also run `dos-win-mcp serve` in the guest desktop, forward the loopback port with `ssh -NT -L 127.0.0.1:8765:127.0.0.1:8765 w10c`, and connect to `http://127.0.0.1:8765/mcp`. `python scripts/smoke.py` checks that endpoint.
+
+### Record a test
+
+```python
+# Before the workflow, in execute_script
+recording = win.start_recording(fps=10, max_seconds=120)
+emit.data(recording)
+```
+
+Use the returned recording ID in a later call.
+
+```python
+clip = win.stop_recording(args["recording_id"])
+emit.data(clip)
+```
+
+The recording runs across workers and SSH reconnects. Retrieve the finalized MP4 with SCP from the returned guest path or read `winmcp://recordings/{recording_id}`. Use `region=(left, top, right, bottom)` to record a fixed screen rectangle.
+
+### Reproduce the fixture trial
+
+In the signed-in guest desktop, launch the fixture from a checkout.
+
+```powershell
+powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\scripts\fixture.ps1 -LogPath "$env:TEMP\dos-win-fixture.jsonl"
+```
+
+Use its printed absolute Windows log path on the host. With the SSH tunnel active, run
+
+```sh
+python scripts/trial.py --log-path 'C:\path\printed-by-fixture\dos-win-fixture.jsonl' --output ./trial-results --repeats 3
+```
+
+With the fixture open, `python scripts/recording_smoke.py fixture.mp4` records a real dialog across two MCP connections, downloads it, and compares its SHA-256 with the guest file.
+
+The trial writes transcripts, PNGs, elapsed times, and independently logged fixture events into a new output directory. Restart the fixture for a fresh trial. For the portable regression suite, install `.[test]` and run `python -m pytest`.
+
 ## MVP specification
 
 Give a multimodal coding agent a Python interpreter, structured Windows desktop data, and pixels in a disposable Windows development VM. The agent should be able to inspect a running application, drive a workflow, and bring back exactly the evidence it needs. A loop over 50 controls costs one MCP call. An unexpected dialog can go back to the model as an image in that same call.
