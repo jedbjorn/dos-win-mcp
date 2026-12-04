@@ -1,0 +1,81 @@
+# Setup and usage
+
+## Prepare the guest and host
+
+Use a Windows development VM with OpenSSH access and an active, unlocked desktop. Sign in to the desktop with the same account that SSH uses. The [quick start](../README.md#quick-start) installs the package in a guest Python 3.12 virtual environment and defines the stdio connection. Set up noninteractive SSH authentication from the development host before connecting the MCP client.
+
+In `attach` mode, SSH bridges MCP stdio to the guest loopback service. When needed, the launcher creates and starts the interactive scheduled task `dos-win-mcp-<Windows user SID>-<port>`. Subsequent connections reuse the service. Check SSH stderr and `%LOCALAPPDATA%\dos-win-mcp\desktop-8765.log` for startup diagnostics. If a call returns `unavailable`, confirm that the guest desktop session is active and unlocked.
+
+The default deployment is a single-user development VM. Any process or SSH client that can reach the guest loopback endpoint can run Python with the service user’s Windows permissions, including reading and writing guest files, using native APIs, and starting subprocesses.
+
+For the repository's Python scripts, install the checkout in a Python environment on the development host. From the host checkout with that environment active, run
+
+```sh
+python -m pip install .
+python scripts/smoke.py --ssh w10c --remote-command 'C:\dev\dos-win-mcp\.venv\Scripts\dos-win-mcp.exe attach'
+```
+
+If the guest command is on the SSH user's `PATH`, omit `--remote-command`. The smoke client verifies tool and resource discovery, a window query, a decodable PNG, and retrieval of the same run after reconnecting.
+
+## Connect over tunneled HTTP
+
+The fixture and recording scripts use Streamable HTTP. To launch the service manually, run this from the checkout in a PowerShell window on the guest desktop.
+
+```powershell
+.\.venv\Scripts\dos-win-mcp.exe serve
+```
+
+An existing service started by `attach` can also handle HTTP clients on that port. From the development host, open a separate terminal for the tunnel.
+
+```sh
+ssh -NT -L 127.0.0.1:8765:127.0.0.1:8765 w10c
+```
+
+Point a Streamable HTTP MCP client at `http://127.0.0.1:8765/mcp` or run `python scripts/smoke.py` from the host checkout. If you choose a custom guest port, pass `--port` to `serve` or `attach` and adjust the tunnel and client URL accordingly.
+
+## Write and recover a script
+
+Each new script runs in a fresh worker with `win`, `emit`, and a JSON object named `args`. Pass inputs with `args` and use `emit.data(value)` and `emit.image(frame)` for results. Use the `ref` returned by `win.windows()` to bind a specific window in later calls. After an action, check the application state and use `emit.verified(observed)` to record the observed postcondition. [Read the Python signatures and examples](../src/dos_win_mcp/reference.md).
+
+Choose a UUID for `run_id` before submitting a script that changes state. After a disconnect, reconnect and read `winmcp://runs/{run_id}` for the state, partial output, and any unverified helper effect. If a run timed out during an action, inspect the application before retrying. Submitting the same UUID with identical `source`, `args`, and `timeout_ms` retrieves the stored run. A `busy` result means the script did not start. If you still need to run it after the desktop is free, submit it with a new UUID. Run results, references, and frames are scoped to the running desktop service.
+
+## Record an interaction
+
+Before the workflow, submit this Python source in `execute_script` and keep the returned `recording_id`.
+
+```python
+recording = win.start_recording(fps=10, max_seconds=120)
+emit.data(recording)
+```
+
+The recording continues across script calls and reconnects. A `region=(left, top, right, bottom)` limits capture to a fixed rectangle in physical screen pixels. After verifying the workflow, pass the ID in the `recording_id` key of the next call's `args` object.
+
+```python
+clip = win.stop_recording(args["recording_id"])
+emit.data(clip)
+```
+
+You can also let the time limit finalize the recording and check it with `win.recording_status(recording_id)`. Once the recording state is `completed`, read `winmcp://recordings/{recording_id}` or copy the returned guest file path with SCP.
+
+## Run the fixture
+
+On the guest desktop, launch the fixture from a PowerShell window in the checkout.
+
+```powershell
+powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\scripts\fixture.ps1 -LogPath "$env:TEMP\dos-win-fixture.jsonl"
+```
+
+With the SSH tunnel active, use the absolute Windows log path printed by the fixture and choose a new output directory on the development host.
+
+```sh
+python scripts/trial.py --log-path 'C:\path\printed-by-fixture\dos-win-fixture.jsonl' --output ./trial-results --repeats 3
+```
+
+The trial saves tool transcripts, PNGs, elapsed times, and independently logged fixture events. Restart the fixture before each trial. With the fixture open, `python scripts/recording_smoke.py fixture.mp4` records a dialog across two MCP connections, downloads the MP4 to a new file, and compares its SHA-256 with the guest file. [See the recorded fixture results and paired benchmark](evidence/README.md).
+
+For the portable regression suite, install the checkout with its `test` extra and run pytest from the repository root.
+
+```sh
+python -m pip install '.[test]'
+python -m pytest
+```
