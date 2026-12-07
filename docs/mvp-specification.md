@@ -13,17 +13,27 @@ Expose one work tool, `execute_script(source, args, timeout_ms)`. Publish the Py
 - Keep variables local to a call. A small persistent guest service owns capture artifacts, target references and run results for the current server session. Serialize scripts that use the desktop. Return a busy result on contention and a clear session status when the desktop is locked or unavailable.
 - A script emits JSON data and, optionally, MCP image content. Return a run ID, elapsed time, completion state, and any emitted evidence. A failed or timed-out run identifies the last observed helper action and any unverified effect. An interrupted native action may already have taken effect. Preserve partial output and allow lookup of the run result after a transport interruption. Never automatically replay submitted input.
 
+### Growing the surface
+
+The script interpreter stays the general tool. Add a verb to the library when a common interaction cannot be expressed safely through the existing ones, and record it in this specification as it lands. Menus, drop-down lists, context menus, right and double clicks, hover and expand/collapse were added this way after acceptance on W10C.
+
+Three further tools sit beside `execute_script`: `observe` and `act` for exploring and single steps, and `wait`, described below. `observe` returns the open windows, or one window as a native-resolution screenshot with its usable controls numbered and listed as text. `act` performs one action on a numbered control, a frame point or a window, and returns the outcome with the next observation, following a dialog that opens or closes. All three run as journaled scripts, so they share the desktop gate, run records and recovery. They add no capability beyond scripts. They remove the script a model would otherwise write for each look and each step.
+
+`wait` closes the gap between acting and knowing. It blocks until the screen settles, changes, shows or loses a window, or shows or loses text, and returns the outcome (`done`, `timeout`, or `interrupted` by an unexpected window) with what was still going on and a fresh observation. `act` accepts the same `until` for its own effect. Quiet is judged from pixels, popups, the foreground window, message-queue responsiveness and the wait cursor, so a model neither guesses a delay nor acts on a half-loaded window.
+
+Vision works at native resolution on a guest display of at least 1920×1080. Observations are never downscaled. A model that wants fewer pixels asks for a region, or for the part of the window that changed.
+
 ### Python library
 
 Use ordinary Python control flow for filtering, branching, loops and assertions. Start with a thin library over Windows UI Automation (UIA), Win32 input and screen capture. Select the backend through the acceptance tasks below.
 
 | Surface | MVP behavior |
 | --- | --- |
-| Discover and bind | Enumerate processes, top-level windows and owned dialogs. Bind a window by its observed identity. Return candidates on ambiguity. Detect a closed or replaced window, including handle reuse. |
+| Discover and bind | Enumerate processes, top-level windows, owned dialogs and open popups. Bind a window by its observed identity. Return candidates on ambiguity. Detect a closed or replaced window, including handle reuse. |
 | Read | Query by name, role, automation ID, state and ancestry. Select fields, limit depth and page large results. Return values, bounds, supported patterns and truncation information. Bound slow provider calls. |
-| Act | Invoke, select, toggle and set values using UIA patterns. Support focus, typing, shortcuts, scroll, drag and pointer input for custom controls. Verify the input target before sending foreground input. |
-| Wait and check | Wait with a deadline for a control, value, owned dialog, focus change or disappearance. Return the observed value or window on completion. Include current focus and owned dialogs when an expectation times out. |
-| Capture and emit | Capture the desktop, a window or a region. Crop, resize and optionally mark selected controls. Emit JSON, one or more images, or both. Images arrive directly in the MCP response for the calling model. |
+| Act | Invoke, select, toggle, expand, collapse and set values using UIA patterns. Bring a window to the foreground. Support focus, typing, shortcuts, scroll, drag, hover and left, right, middle and double clicks, by screen point, frame point or control. Verify the input target before sending foreground input. An open menu, drop-down list or other transient popup of the bound window is part of that target. |
+| Wait and check | Wait with a deadline for a control, value, owned dialog, popup, focus change or disappearance, or for the screen to settle or change. Return the observed value or window on completion. Include current focus and owned dialogs when an expectation times out. |
+| Capture and emit | Capture the desktop, a window with its open popups, or a region. Crop, resize and optionally mark selected controls. Emit JSON, one or more images, or both. Images arrive directly in the MCP response for the calling model. |
 
 ### Vision
 

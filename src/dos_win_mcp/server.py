@@ -12,6 +12,7 @@ import sys
 from contextlib import asynccontextmanager
 from importlib.resources import as_file, files
 from pathlib import Path
+from typing import Literal
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -20,6 +21,12 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 
 from .runtime import Runtime
 
+LOOK = """\
+result = win.{verb}(**args)
+emit.data(result.data)
+if result.frame is not None:
+    emit.image(result.frame)
+"""
 API = "winmcp://reference/api"
 RUN = "winmcp://runs/{run_id}"
 VIDEO = "winmcp://recordings/{recording_id}"
@@ -65,9 +72,38 @@ async def connect(port):
 
 def build_server(runtime, port=8765):
     mcp = MCPServer("dos-win-mcp", instructions=(
-        "Use execute_script with Python source, e.g. emit.data(win.windows()). "
-        "Use emit.image(win.capture()) for pixels. Read winmcp://reference/api for signatures."
+        "Use observe to see the desktop or one window, and act to do one thing to a numbered control. "
+        "Use wait, or act with until, when something has to load, open, close or finish: the reply says "
+        "whether it happened. "
+        "Use execute_script with Python source for loops, bulk reads and checked workflows, "
+        "e.g. emit.data(win.windows()) or emit.image(win.capture()). "
+        "Read winmcp://reference/api for signatures."
     ))
+
+    async def look(verb, arguments, timeout_ms, run_id=None, extra_ms=0):
+        """Run observe, act or wait as a journaled script and return a compact result with its image.
+
+        `extra_ms` is added to the script's time limit, for a call that waits on the application.
+        """
+        arguments = {key: value for key, value in arguments.items() if value is not None}
+        if runtime is None:
+            async with connect(port) as session:
+                return await session.call_tool(verb, {"timeout_ms": timeout_ms, **arguments,
+                                                      **({"run_id": run_id} if run_id else {})})
+        run = await asyncio.to_thread(runtime.execute, LOOK.format(verb=verb), arguments,
+                                      timeout_ms + extra_ms, run_id)
+        brief = {"run_id": run["run_id"], "state": run["state"], "elapsed_ms": run["elapsed_ms"],
+                 **(run["data"][0] if run["data"] else {})}
+        if run.get("error"):
+            brief["error"] = {key: run["error"][key] for key in ("type", "message", "details") if key in run["error"]}
+        if run["state"] != "completed" and run["unverified_effect"]:
+            brief["unverified_effect"] = run["unverified_effect"]
+        content = [TextContent(type="text", text=json.dumps(brief, ensure_ascii=False))]
+        for image in run["images"]:
+            data = await asyncio.to_thread(runtime.image, image["blob_ref"])
+            content.append(ImageContent(type="image", mime_type="image/png",
+                                        data=base64.b64encode(data).decode("ascii")))
+        return CallToolResult(content=content, is_error=run["state"] in {"failed", "timed_out", "unavailable"})
 
     @mcp.resource(API, mime_type="text/markdown")
     def reference() -> str:
@@ -110,6 +146,68 @@ def build_server(runtime, port=8765):
             content.append(ImageContent(type="image", mime_type="image/png",
                                         data=base64.b64encode(data).decode("ascii")))
         return CallToolResult(content=content, is_error=run["state"] in {"failed", "timed_out", "unavailable"})
+
+    @mcp.tool(description=(
+        "Look at the Windows desktop. With no window: the open windows and their refs. With a window ref: "
+        "the window is brought to the foreground and returned as a full-resolution screenshot with its "
+        "controls numbered, the same controls as text lines "
+        "(number, role, name, value, state), any open dialogs and a frame_id. Pass frame_id and a number "
+        "to act. region is [left, top, right, bottom] in window pixels. image=false returns the text only."
+    ))
+    async def observe(window: str | None = None, region: list[int] | None = None, image: bool | None = None,
+                      marks: bool = True, limit: int = 80, roles: list[str] | None = None,
+                      focus: bool = True, timeout_ms: int = 15000) -> CallToolResult:
+        return await look("observe", {"window": window, "region": region, "image": image, "marks": marks,
+                                      "limit": limit, "roles": roles, "focus": focus}, timeout_ms)
+
+    @mcp.tool(description=(
+        "Do one thing on the Windows desktop, then look again. Target a numbered control with frame_id and "
+        "mark, or a pixel of that frame's image with x and y. key, type and focus can take a window ref "
+        "instead. The window is brought to the foreground first. text is for set_text and type, keys for key "
+        "(e.g. [\"Ctrl+S\"]), amount for scroll in wheel notches (negative scrolls down). The reply gives the "
+        "outcome (done, changed when the frame was stale and nothing was sent, or rejected), what changed, "
+        "and a new observation: of the same window, or of a dialog or window that took the foreground. "
+        "after picks its image: full, changed (only the pixels that changed), text or none. "
+        "For an action that takes time, pass until: settled waits until the screen is quiet and the "
+        "application responsive, changed waits for a visible effect first. The reply's wait object then "
+        "says whether that was met within wait_ms, and whether anything changed."
+    ))
+    async def act(action: Literal[
+                      "click", "double_click", "right_click", "middle_click", "hover", "scroll", "set_text",
+                      "type", "key", "select", "toggle", "expand", "collapse", "invoke", "focus"],
+                  frame_id: str | None = None, mark: int | None = None, x: int | None = None,
+                  y: int | None = None, window: str | None = None, text: str | None = None,
+                  keys: list[str] | None = None, amount: int | None = None, horizontal: bool = False,
+                  after: Literal["full", "changed", "text", "none"] = "full",
+                  until: Literal["settled", "changed"] | None = None, wait_ms: int = 30000,
+                  run_id: str | None = None, timeout_ms: int = 15000) -> CallToolResult:
+        return await look("act", {"action": action, "frame_id": frame_id, "mark": mark, "x": x, "y": y,
+                                  "window": window, "text": text, "keys": keys, "amount": amount,
+                                  "horizontal": horizontal, "after": after, "until": until,
+                                  "wait_ms": wait_ms if until else None},
+                          timeout_ms, run_id, extra_ms=wait_ms if until else 0)
+
+    @mcp.tool(description=(
+        "Wait for something to happen on the Windows desktop, then look. Returns as soon as it happens, "
+        "with outcome done, or at timeout_ms with outcome timeout and wait.still saying what is still "
+        "going on (unchanged, changing, not_responding, busy_cursor, no_window, window_open, text_absent, "
+        "text_present). Outcome interrupted means another window, such as an error dialog, took the "
+        "foreground before the condition was met. Every reply holds a new observation, and wait.changed "
+        "says whether anything changed. until: settled (the screen is quiet and the application responsive), changed "
+        "(something changed since frame_id, or since the call, and then settled), window (a window whose "
+        "title contains title is open), closed (the window closed), text or gone (a control name "
+        "containing text is present or absent). Pass the frame_id of your last observation, or a window "
+        "ref. With neither, the foreground window is watched. region limits the watched pixels to "
+        "[left, top, right, bottom] of the window. Call again to keep waiting after a timeout."
+    ))
+    async def wait(until: Literal["settled", "changed", "window", "closed", "text", "gone"] = "settled",
+                   frame_id: str | None = None, window: str | None = None, title: str | None = None,
+                   text: str | None = None, region: list[int] | None = None,
+                   after: Literal["full", "changed", "text", "none"] = "full", quiet_ms: int = 600,
+                   timeout_ms: int = 30000) -> CallToolResult:
+        return await look("wait", {"until": until, "frame_id": frame_id, "window": window, "title": title,
+                                   "text": text, "region": region, "after": after, "quiet_ms": quiet_ms,
+                                   "timeout_ms": timeout_ms}, timeout_ms, extra_ms=20000)
 
     return mcp
 

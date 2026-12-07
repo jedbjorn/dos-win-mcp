@@ -36,7 +36,8 @@ class DesktopTest(unittest.TestCase):
             describe=lambda hwnd: self.row.copy(), dpi=lambda: None, handles=lambda: [10],
             get_prop=lambda hwnd, name: self.marker, set_prop=self.set_prop,
             on_screen_bounds=lambda hwnd: self.rectangle, dispatch=self.clicks.append,
-            gui=SimpleNamespace(GetCursorPos=lambda: (50, 50)), error=OSError,
+            gui=SimpleNamespace(GetCursorPos=lambda: (50, 50), GetForegroundWindow=lambda: 10,
+                                GetAncestor=lambda hwnd, kind: hwnd), error=OSError,
         )
         stub = patch.object(desktop, "_native", return_value=self.native)
         self.addCleanup(stub.stop)
@@ -67,6 +68,113 @@ class DesktopTest(unittest.TestCase):
             self.window.dispatch_click(50, 50, expected_bounds=self.rectangle)
         self.assertEqual(self.context.observations[-1], ("window.click", True))
         self.assertEqual([item.mouse.flags for item in self.clicks[0]], [2, 4])
+        with patch.object(self.window, "_pointer"):
+            self.window.click(50, 50, button="right")
+            self.window.click(50, 50, double=True)
+            with self.assertRaises(ValueError):
+                self.window.click(50, 50, button="side")
+        self.assertEqual([[item.mouse.flags for item in batch] for batch in self.clicks[1:]],
+                         [[8, 16], [2, 4, 2, 4]])
+
+    def desktop_with_popups(self):
+        """A foreground window with an owned menu, a combo list, a tooltip and unrelated windows."""
+        menu = {**self.row, "hwnd": 20, "title": "", "class_name": "#32768", "owner_hwnd": 10}
+        combo_list = {**self.row, "hwnd": 30, "title": "", "class_name": "ComboLBox"}
+        tooltip = {**self.row, "hwnd": 40, "title": "", "class_name": "tooltips_class32", "owner_hwnd": 10}
+        document = {**self.row, "hwnd": 50, "title": "Second document"}
+        other_app = {**self.row, "hwnd": 60, "title": "Other", "thread_id": 9, "pid": 9}
+        dialog = {**self.row, "hwnd": 70, "title": "Units", "class_name": "#32770", "owner_hwnd": 10}
+        rows = {row["hwnd"]: row for row in (self.row, menu, combo_list, tooltip, document, other_app, dialog)}
+        styles = {10: (0x00C00000, 0), 20: (0x00800000, 0x189), 30: (0x00800000, 0x88),
+                  40: (0, 0x88), 50: (0x00C00000, 0), 60: (0, 0x80), 70: (0, 0)}
+        frames = {10: (0, 0, 200, 200), 20: (10, 20, 90, 120), 30: (100, 180, 190, 260)}
+        native = self.native
+        native.handles = lambda: list(rows)
+        native.describe = lambda hwnd: dict(rows[hwnd])
+        native.visible = lambda hwnd: rows[hwnd]["visible"]
+        native.related_window = lambda hwnd, relation: rows[hwnd]["owner_hwnd"]
+        native.on_screen_bounds = lambda hwnd: frames.get(hwnd, (300, 300, 400, 400))
+        native.z_order = lambda: [30, 20, 40, 70, 60, 10, 50]
+        native.gui_focus = lambda: None
+        native.gui.GetWindowLong = lambda hwnd, field: styles[hwnd][field == -20]
+        native.gui.IsWindowEnabled = lambda hwnd: True
+        native.gui.IsIconic = lambda hwnd: False
+        native.gui.GetAncestor = lambda hwnd, kind: hwnd
+        return rows
+
+    def test_popups_are_the_transient_windows_of_the_foreground_host(self):
+        self.desktop_with_popups()
+        popups = self.window.popups()
+        self.assertEqual([(row["hwnd"], row["bounds"]) for row in popups],
+                         [(20, [10, 20, 90, 120]), (30, [100, 180, 190, 260])])
+        self.assertTrue(all(row["ref"] for row in popups))
+        self.assertEqual(self.window.popup_snapshot(), [[20, 10, 20, 90, 120], [30, 100, 180, 190, 260]])
+        self.assertEqual([row["hwnd"] for row in self.window.owned_dialogs()], [70])
+        self.assertEqual([row["hwnd"] for row in self.window.wait_for_popup(timeout_ms=100)], [20, 30])
+
+    def test_pointer_input_reaches_an_open_popup_of_the_foreground_window(self):
+        self.desktop_with_popups()
+        hit = {}
+        self.native.gui.WindowFromPoint = lambda point: hit["hwnd"]
+        with patch.object(desktop, "assert_interactive"):
+            for hwnd, point in ((10, (150, 50)), (20, (50, 50)), (30, (150, 220))):
+                hit["hwnd"] = hwnd
+                self.window.verify_input_target(*point)
+            hit["hwnd"] = 60  # another application's tool window
+            with self.assertRaises(desktop.InputTargetError):
+                self.window.verify_input_target(350, 350)
+            hit["hwnd"] = 10  # the menu still covers this point of the host
+            with self.assertRaises(desktop.InputTargetError) as covered:
+                self.window.verify_input_target(50, 50)
+            self.assertEqual(covered.exception.details["hit_hwnd"], 20)
+            self.native.gui_focus = lambda: SimpleNamespace(capture=60)
+            with self.assertRaises(desktop.InputTargetError):
+                self.window.verify_input_target(150, 50)
+            self.native.gui_focus = lambda: SimpleNamespace(capture=30)  # an open combo list captures the mouse
+            hit["hwnd"] = 30
+            self.window.verify_input_target(150, 220)
+
+            menu = self.app.bind(next(row["ref"] for row in self.window.popups() if row["hwnd"] == 20))
+            hit["hwnd"] = 20
+            menu.verify_input_target(50, 50)
+            hit["hwnd"] = 10
+            with self.assertRaises(desktop.InputTargetError):
+                menu.verify_input_target(150, 50)
+            self.native.gui.GetForegroundWindow = lambda: 60
+            with self.assertRaises(desktop.InputTargetError):
+                self.window.verify_input_target()
+            # UI Automation focus can leave a child control of the window as the foreground window.
+            self.native.gui.GetForegroundWindow = lambda: 11
+            self.native.gui.GetAncestor = lambda hwnd, kind: 10 if hwnd == 11 else hwnd
+            self.native.gui_focus = lambda: None
+            self.window.verify_input_target()
+
+    def test_element_pointer_verbs_use_the_control_centre(self):
+        element = desktop.Element(self.window, "element-1", object())
+        calls = []
+        with patch.object(element, "_read", return_value=[10, 20, 31, 41]), \
+                patch.object(self.window, "dispatch_click", side_effect=lambda *a, **k: calls.append((a, k)) or {}), \
+                patch.object(self.window, "dispatch_hover", side_effect=lambda *a: calls.append((a, "hover")) or {}):
+            self.assertEqual(element.click(button="right", double=True), {"element_ref": "element-1"})
+            element.hover()
+        self.assertEqual(calls, [((20, 30), {"button": "right", "double": True}), ((20, 30), "hover")])
+        with patch.object(element, "_read", return_value=[0, 0, 0, 0]):
+            with self.assertRaises(desktop.InputTargetError):
+                element.click()
+
+    def test_expand_and_collapse_use_the_expand_collapse_pattern(self):
+        done = []
+        pattern = SimpleNamespace(Expand=lambda: done.append("expand"), Collapse=lambda: done.append("collapse"))
+        automation = SimpleNamespace(pattern=lambda element, name, deadline: pattern if name == "ExpandCollapse" else None,
+                                     call=lambda deadline, function, *args: function(*args))
+        element = desktop.Element(self.window, "element-1", object())
+        with patch.object(desktop, "_uia", return_value=automation), patch.object(desktop, "assert_interactive"):
+            self.assertEqual(element.expand()["status"], "dispatched")
+            element.collapse()
+            with self.assertRaises(desktop.UIAError):
+                element.toggle()
+        self.assertEqual(done, ["expand", "collapse"])
+        self.assertEqual(self.context.observations[-1], ("element.collapse", True))
 
     def test_owned_dialogs_skip_no_activate_tooltips(self):
         tooltip = {**self.row, "hwnd": 20, "title": "", "owner_hwnd": 10}
@@ -105,6 +213,38 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(incomplete.incomplete_reason, "scan_limit")
         self.assertIsNone(incomplete.next_offset)
 
+    def test_reference_without_runtime_id_rebinds_by_name(self):
+        class Control:
+            def __init__(self, name, runtime_id):
+                self.CurrentName, self.runtime_id = name, runtime_id
+                self.CurrentControlType, self.CurrentAutomationId, self.CurrentClassName = 50011, "", ""
+
+            def GetRuntimeId(self):
+                return self.runtime_id
+
+        menu = [Control("Describe Canvas", ()), Control("Reset Counter", ()), Control("Units", (7, 1))]
+        walker = SimpleNamespace(
+            GetFirstChildElement=lambda parent: menu[0],
+            GetNextSiblingElement=lambda item: (menu[menu.index(item) + 1:] or [None])[0],
+        )
+        automation = SimpleNamespace(walker=walker, role_ids={50011: "MenuItem"},
+                                     call=lambda deadline, function, *args: function(*args))
+
+        def walk(root, deadline, depth):
+            return (desktop._ControlReading(automation, item, deadline, index, ()) for index, item in enumerate(menu))
+
+        automation.walk = walk
+        with patch.object(desktop, "_uia", return_value=automation), patch.object(self.window, "_root"):
+            refs = [row["ref"] for row in self.window.query(fields=["ref"])]
+            self.assertIs(self.window.element(refs[1])._element, menu[1])
+            self.assertIs(self.window.element(refs[2])._element, menu[2])
+            menu[1].CurrentName = "Rename Counter"
+            with self.assertRaises(desktop.StaleElementError):
+                self.window.element(refs[1])
+            menu[2].runtime_id = ()
+            with self.assertRaises(desktop.StaleElementError):
+                self.window.element(refs[2])
+
     def test_uia_does_not_request_an_unsupported_timeout(self):
         provider = desktop._UIAutomation.__new__(desktop._UIAutomation)
         provider.client = SimpleNamespace()
@@ -115,12 +255,16 @@ class DesktopTest(unittest.TestCase):
                 provider.call(0.025, self.fail)
             self.assertIsNone(provider.timeout_ms)
             self.assertEqual(provider.call(0.1, lambda: "ready"), "ready")
-        self.assertEqual(provider.client.ConnectionTimeout, 100)
-        self.assertEqual(provider.client.TransactionTimeout, 100)
+            self.assertEqual(provider.client.ConnectionTimeout, 250)
+            self.assertEqual(provider.client.TransactionTimeout, 250)
+            # A slow provider may spend the caller's whole budget on a single call.
+            provider.call(4.9, lambda: "ready")
+        self.assertEqual(provider.client.ConnectionTimeout, 5000)
+        self.assertEqual(provider.client.TransactionTimeout, 5000)
 
     def test_foreground_fallback_detaches_after_second_attachment_fails(self):
         native = desktop._Native.__new__(desktop._Native)
-        native.gui = SimpleNamespace(GetForegroundWindow=lambda: 90)
+        native.gui = SimpleNamespace(GetForegroundWindow=lambda: 90, GetAncestor=lambda hwnd, kind: hwnd)
         native.set_foreground = lambda hwnd: False
         native.process = SimpleNamespace(GetWindowThreadProcessId=lambda hwnd: (3, 5))
         native.send_message = lambda *args: True
@@ -133,8 +277,13 @@ class DesktopTest(unittest.TestCase):
             return target != 2
 
         native.attach_input = attach
+        sent, requests = [], []
+        native.set_foreground = lambda hwnd: requests.append(hwnd) and False
+        native.send_input = lambda count, events, size: sent.append(events[0].mouse.flags) or count
         native.request_foreground(self.window, desktop._deadline(1000))
         self.assertEqual(attached, [(1, 3, True), (1, 2, True), (1, 3, False)])
+        # A refused attachment falls back to a zero-pixel move that lifts the foreground lock.
+        self.assertEqual((sent, requests), ([1], [10, 10]))
 
 
 if __name__ == "__main__":

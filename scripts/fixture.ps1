@@ -29,6 +29,7 @@ public sealed class TrialWindow : Form
 
     private readonly string logPath;
     private readonly Label counterLabel;
+    private readonly Label taskLabel;
     private int count;
     private bool moved;
 
@@ -41,7 +42,7 @@ public sealed class TrialWindow : Form
         MaximizeBox = false;
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(704, 430);
+        ClientSize = new Size(704, 472);
         Location = new Point(Screen.PrimaryScreen.WorkingArea.Left + 12,
                              Screen.PrimaryScreen.WorkingArea.Top + 12);
 
@@ -71,6 +72,14 @@ public sealed class TrialWindow : Form
             Size = new Size(656, 128)
         };
         canvas.Observed += hit => Observe(hit ? "canvas_hit" : "canvas_miss");
+        var canvasMenu = new ContextMenuStrip();
+        canvasMenu.Items.Add("Describe Canvas", null, delegate { Observe("canvas_described"); });
+        canvasMenu.Items.Add("Reset Counter", null, delegate {
+            count = 0;
+            counterLabel.Text = "Counter: 0";
+            Observe("counter_reset");
+        });
+        canvas.ContextMenuStrip = canvasMenu;
         Controls.Add(canvas);
 
         Controls.Add(ActionButton("Open Project Units", 24, delegate {
@@ -97,15 +106,49 @@ public sealed class TrialWindow : Form
             AutoSize = true
         };
         Controls.Add(counterLabel);
+        Controls.Add(new Label { Text = "Display units", Location = new Point(360, 382), AutoSize = true });
+        var units = new ComboBox {
+            Name = "displayUnits",
+            AccessibleName = "Display Units",
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(528, 378),
+            Size = new Size(152, 24)
+        };
+        units.Items.AddRange(new object[] { "Metric", "Imperial", "Survey" });
+        units.SelectedIndex = 0;
+        units.SelectionChangeCommitted += delegate { Observe("units_selected", (string)units.SelectedItem); };
+        Controls.Add(units);
+        // Work that finishes later. The background task leaves the window responsive and still,
+        // and the blocking task holds the UI thread, as a long load does.
+        taskLabel = new Label { Text = "Task: idle", Location = new Point(360, 428), AutoSize = true };
+        Controls.Add(taskLabel);
+        Controls.Add(ActionButton("Run Background Task", 24, delegate {
+            taskLabel.Text = "Task: working";
+            Observe("task_started");
+            var timer = new System.Windows.Forms.Timer { Interval = 2500 };
+            timer.Tick += delegate {
+                timer.Stop();
+                timer.Dispose();
+                taskLabel.Text = "Task: complete";
+                Observe("task_completed");
+            };
+            timer.Start();
+        }, 420));
+        Controls.Add(ActionButton("Run Blocking Task", 192, delegate {
+            Observe("blocking_started");
+            System.Threading.Thread.Sleep(2500);
+            taskLabel.Text = "Task: unblocked";
+            Observe("blocking_completed");
+        }, 420));
         Shown += delegate { Observe("fixture_ready"); };
     }
 
-    private static Button ActionButton(string name, int left, Action action)
+    private static Button ActionButton(string name, int left, Action action, int top = 333)
     {
         var button = new Button {
             Text = name,
             AccessibleName = name,
-            Location = new Point(left, 333),
+            Location = new Point(left, top),
             Size = new Size(152, 34)
         };
         button.Click += delegate { action(); };
@@ -153,11 +196,12 @@ public sealed class TrialWindow : Form
         Observe("fixture_moved");
     }
 
-    private void Observe(string kind)
+    private void Observe(string kind, string detail = "")
     {
         string line = string.Format(CultureInfo.InvariantCulture,
-            "{{\"event\":\"{0}\",\"dpi\":{1},\"counter\":{2},\"utc\":\"{3:O}\",\"owner_focused\":{4}}}\n",
-            kind, GetDpiForWindow(Handle), count, DateTime.UtcNow, GetForegroundWindow() == Handle ? "true" : "false");
+            "{{\"event\":\"{0}\",\"dpi\":{1},\"counter\":{2},\"utc\":\"{3:O}\",\"owner_focused\":{4},\"detail\":\"{5}\"}}\n",
+            kind, GetDpiForWindow(Handle), count, DateTime.UtcNow, GetForegroundWindow() == Handle ? "true" : "false",
+            detail);
         File.AppendAllText(logPath, line, new UTF8Encoding(false));
     }
 

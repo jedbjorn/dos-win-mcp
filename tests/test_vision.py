@@ -42,7 +42,9 @@ class FixtureWindow:
         self.dpi = 144
         self.closed = False
         self.covered = False
+        self.popups = []
         self.clicks = []
+        self.hovers = []
 
     def validate(self):
         if self.closed:
@@ -51,10 +53,18 @@ class FixtureWindow:
     def bounds(self):
         return self.rectangle
 
-    def dispatch_click(self, x, y, *, expected_bounds):
+    def popup_snapshot(self):
+        return [list(popup) for popup in self.popups]
+
+    def dispatch_click(self, x, y, *, expected_bounds, button="left", double=False):
         if self.covered or self.rectangle != expected_bounds:
             raise InputTargetError("The point is no longer available")
-        self.clicks.append((x, y))
+        self.clicks.append((x, y) if (button, double) == ("left", False) else (x, y, button, double))
+
+    def dispatch_hover(self, x, y, *, expected_bounds):
+        if self.covered or self.rectangle != expected_bounds:
+            raise InputTargetError("The point is no longer available")
+        self.hovers.append((x, y))
 
 
 class VisionTest(unittest.TestCase):
@@ -114,6 +124,27 @@ class VisionTest(unittest.TestCase):
                 self.assertEqual(result["state"], "changed")
                 self.assertEqual(result["reason"], reason)
                 self.assertEqual(self.window.clicks, [])
+
+    def test_open_popup_extends_the_frame_and_must_still_be_open_for_input(self):
+        self.window.popups = [[77, 150, 380, 320, 520]]  # hwnd, then bounds below the window
+        captured = vision.capture(self.context, self.window)
+        frame_id = captured.metadata["frame_id"]
+        self.assertEqual(captured.metadata["crop_origin"], [-200, 100])
+        self.assertEqual(captured.metadata["dimensions"], [520, 420])
+        self.assertEqual(captured.metadata["popups"], [[150, 380, 320, 520]])
+        region = vision.capture(self.context, self.window, region=(0, 0, 100, 50))
+        self.assertEqual(region.metadata["crop_origin"], [-200, 100])
+
+        self.assertEqual(vision.click(self.context, self.window, frame_id, 400, 350, button="right")["state"], "sent")
+        self.assertEqual(vision.click(self.context, self.window, frame_id, 400, 350, double=True)["state"], "sent")
+        self.assertEqual(vision.click(self.context, self.window, frame_id, 400, 350, hover=True)["state"], "sent")
+        self.assertEqual(self.window.clicks, [(200, 450, "right", False), (200, 450, "left", True)])
+        self.assertEqual(self.window.hovers, [(200, 450)])
+
+        self.window.popups = []
+        result = vision.click(self.context, self.window, frame_id, 400, 350)
+        self.assertEqual((result["state"], result["reason"], result["popups"]), ("changed", "popup_changed", []))
+        self.assertEqual(len(self.window.clicks), 2)
 
     def test_desktop_region_clips_to_the_virtual_screen(self):
         captured = vision.capture(self.context, region=(-350, 50, -250, 150))

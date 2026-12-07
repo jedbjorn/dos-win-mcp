@@ -50,7 +50,7 @@ async def smoke(connect):
             )
             listing = await session.list_tools()
             tools = {tool.name: tool for tool in listing.tools}
-            require(set(tools) == {"execute_script"}, f"Unexpected discovered tools: {list(tools)}")
+            require(set(tools) == {"execute_script", "observe", "act", "wait"}, f"Unexpected discovered tools: {list(tools)}")
             require(
                 API_URI in (tools["execute_script"].description or ""),
                 "execute_script does not link to the Python API reference",
@@ -68,6 +68,17 @@ async def smoke(connect):
             reference = await session.read_resource(API_URI)
             api = read_text(reference.contents, "the Python API reference")
             require("win.windows" in api and "win.capture" in api, "API reference omits the smoke APIs")
+
+            listing = await session.call_tool("observe", {})
+            require(
+                listing.content and isinstance(listing.content[0], TextContent) and not listing.is_error,
+                "observe did not return a window listing",
+            )
+            seen = json.loads(listing.content[0].text)
+            require(
+                seen.get("outcome") == "observed" and isinstance(seen.get("windows"), list),
+                f"observe returned an unexpected listing: {seen}",
+            )
 
             result = await session.call_tool(
                 "execute_script",
