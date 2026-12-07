@@ -299,6 +299,45 @@ class InteractTest(unittest.TestCase):
         located, changed = vision.locate(self.desk.context, self.desk.main, part.data["frame_id"], 10, 10)
         self.assertEqual((located[0], changed), ((278, 178), None))
 
+    def test_a_scaled_display_is_seen_at_its_100_percent_size_and_a_region_at_screen_pixels(self):
+        with patch.object(vision, "_window_dpi", lambda window: 144):
+            seen = self.look()
+            self.assertEqual(seen.data["image"], [267, 200])  # 400 by 300 on screen, at 150% scaling
+            with Image.open(BytesIO(seen.frame.png)) as image:
+                self.assertEqual(image.size, (267, 200))
+            record = self.desk.context.get("frame", seen.data["frame_id"])
+            self.assertEqual(record["metadata"]["legend"][0]["bounds"], [13, 33, 81, 54])
+            with Image.open(BytesIO(self.desk.context.get_blob(record["native"]))) as image:
+                self.assertEqual(image.size, (400, 300))  # Kept to compare the next look against
+
+            full = self.act("click", seen, "Light")
+            self.assertEqual(full.data["changed_region"], [133, 66, 147, 74])  # In pixels of the image
+            self.desk.lit = False
+            part = self.act("click", self.look(), "Light", after="changed")
+            self.assertEqual((part.data["view"], part.data["image"]), ([101, 34, 267, 154], [166, 120]))
+            located, changed = vision.locate(self.desk.context, self.desk.main, part.data["frame_id"], 10, 10)
+            self.assertEqual((located[0], changed), ((266, 166), None))
+
+            self.desk.lit = False
+            before = self.look()
+            self.desk.lit = True
+            waited = interact.wait(self.desk, "changed", frame_id=before.data["frame_id"], quiet_ms=0)
+            self.assertEqual((waited.data["outcome"], waited.data["wait"]["changed"]), ("done", True))
+
+            detail = self.look(region=[0, 0, 150, 100])  # A part of the image, as the screen shows it
+            self.assertEqual(detail.data["image"], [225, 150])
+            self.assertEqual(self.desk.context.get("frame", detail.data["frame_id"])["crop"], [100, 100, 325, 250])
+            self.act("click", detail, x=30, y=60)
+            self.assertEqual(self.desk.log[-1][:3], ("point", 30, 60))
+
+    def test_no_look_holds_more_pixels_than_a_1080p_screen(self):
+        self.desk.screen = (0, 0, 3840, 2160)
+        self.desk.main.rectangle = (0, 0, 3840, 2160)
+        seen = self.look(limit=0)
+        self.assertEqual(seen.data["image"], [1920, 1080])
+        self.assertEqual(self.look(limit=0, region=[0, 0, 960, 540]).data["image"], [1920, 1080])
+        self.assertEqual(self.look(limit=0, region=[0, 0, 480, 270]).data["image"], [960, 540])
+
     def test_opening_and_closing_a_dialog_moves_the_observation_with_the_foreground(self):
         opened = self.act("click", self.look(), "Open Project Units")
         self.assertEqual(opened.data["window"]["title"], "Project Units")

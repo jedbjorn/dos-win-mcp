@@ -17,6 +17,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageGrab
 
 Bounds = tuple[int, int, int, int]
 Point = tuple[int, int]
+LOOK_PIXELS = 1920 * 1080  # The most pixels a fitted image holds, whatever the display.
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,21 @@ def _window_dpi(window) -> int:
         window.validate()
         raise RuntimeError("Could not read the target window DPI")
     return dpi
+
+
+def _system_dpi() -> int:
+    return ctypes.windll.user32.GetDpiForSystem() or 96
+
+
+def look_scale(size: Point, dpi: int | None, detail: bool = False) -> float:
+    """The factor a fitted image is sent at.
+
+    A look shows what a display at 100% scaling would: an image costs tokens by its pixel count, and
+    a display at 150% holds 2.25 times the pixels for the same content. A detail keeps the pixels of
+    the screen. Neither is sent with more than `LOOK_PIXELS`.
+    """
+    factor = 1.0 if detail or not dpi else min(1.0, 96 / dpi)
+    return min(factor, math.sqrt(LOOK_PIXELS / max(1, size[0] * size[1])))
 
 
 def _grab(bounds: Bounds) -> Image.Image:
@@ -167,8 +183,16 @@ def _annotate(source: Image.Image, legend: list[dict]) -> Image.Image:
     return image
 
 
-def capture(context, window=None, *, region=None, resize=None, marks=None, note=None) -> Capture:
-    """Capture visible desktop pixels, with an optional crop, resize, and overlay."""
+def capture(context, window=None, *, region=None, resize=None, fit=None, marks=None, note=None) -> Capture:
+    """Capture visible desktop pixels, with an optional crop, resize, and overlay.
+
+    `fit` sizes the image by `look_scale` instead: "look" for a whole window or desktop, "detail" for
+    a part of one. The frame keeps the screen's own pixels too, to compare against later.
+    """
+    if fit not in (None, "look", "detail"):
+        raise ValueError("fit must be look or detail.")
+    if fit is not None and resize is not None:
+        raise ValueError("Pass resize or fit.")
     context.observe("desktop.capture" if window is None else "window.capture")
     target_bounds = target_dpi = None
     popups = []
@@ -181,6 +205,9 @@ def capture(context, window=None, *, region=None, resize=None, marks=None, note=
     crop = _capture_bounds(display, target_bounds, region, popups)
     source_size = _size(crop)
     size = source_size if resize is None else _pixel_integers(resize, 2, "resize")
+    if fit is not None:
+        factor = look_scale(source_size, target_dpi if window is not None else _system_dpi(), fit == "detail")
+        size = max(1, round(source_size[0] * factor)), max(1, round(source_size[1] * factor))
     if min(size) <= 0:
         raise ValueError("resize must contain a positive width and height")
 
@@ -194,7 +221,9 @@ def capture(context, window=None, *, region=None, resize=None, marks=None, note=
                 or popups != window.popup_snapshot()):
             raise RuntimeError("Window geometry changed during capture")
 
+    native_ref = None
     if image.size != size:
+        native_ref = context.put_blob(_png(image))
         image = image.resize(size, Image.Resampling.LANCZOS)
     scale = size[0] / source_size[0], size[1] / source_size[1]
     legend = _legend(marks, crop, scale, size)
@@ -218,6 +247,7 @@ def capture(context, window=None, *, region=None, resize=None, marks=None, note=
         "metadata": metadata,
         "clean": clean_ref,
         "marked": marked_ref,
+        "native": native_ref or clean_ref,
         "crop": list(crop),
         "display": list(display),
         "popups": popups,
@@ -227,12 +257,17 @@ def capture(context, window=None, *, region=None, resize=None, marks=None, note=
     return Capture(marked_png, {**metadata, "frame_id": frame_id})
 
 
+def _native(record) -> str | None:
+    """The blob holding a frame's pixels as the screen had them, if the frame kept them."""
+    if "native" in record:
+        return record["native"]
+    return record["clean"] if record["metadata"]["scale"] == [1, 1] else None
+
+
 def view(context, frame_id: str, box: Sequence[int]) -> Capture:
-    """Save part of an unscaled frame as a frame of its own, keeping every mark addressable."""
+    """Save part of a frame as a frame of its own, keeping every mark addressable."""
     record = context.get("frame", frame_id)
     metadata = record["metadata"]
-    if metadata["scale"] != [1, 1]:
-        raise ValueError("Only an unscaled frame can be cut into a view")
     width, height = metadata["dimensions"]
     left, top, right, bottom = _intersection(_pixel_integers(box, 4, "box"), (0, 0, width, height))
     if right <= left or bottom <= top:
@@ -241,8 +276,17 @@ def view(context, frame_id: str, box: Sequence[int]) -> Capture:
     for kind in ("clean", "marked"):
         with Image.open(io.BytesIO(context.get_blob(record[kind]))) as image:
             pixels[kind] = _png(image.crop((left, top, right, bottom)))
-    origin = record["crop"][:2]
-    crop = [origin[0] + left, origin[1] + top, origin[0] + right, origin[1] + bottom]
+    origin = record["crop"]
+    across, down = (origin[2] - origin[0]) / width, (origin[3] - origin[1]) / height
+    crop = [origin[0] + math.floor(left * across), origin[1] + math.floor(top * down),
+            min(origin[2], origin[0] + math.ceil(right * across)),
+            min(origin[3], origin[1] + math.ceil(bottom * down))]
+    native = _native(record)
+    if native is not None and native != record["clean"]:
+        with Image.open(io.BytesIO(context.get_blob(native))) as image:
+            native = context.put_blob(_png(image.crop((crop[0] - origin[0], crop[1] - origin[1],
+                                                       crop[2] - origin[0], crop[3] - origin[1]))))
+    clean = context.put_blob(pixels["clean"])
     metadata = {
         **metadata,
         "crop_origin": crop[:2],
@@ -253,30 +297,41 @@ def view(context, frame_id: str, box: Sequence[int]) -> Capture:
     }
     view_id = context.put("frame", {
         **record, "metadata": metadata, "crop": crop,
-        "clean": context.put_blob(pixels["clean"]), "marked": context.put_blob(pixels["marked"]),
+        "clean": clean, "marked": context.put_blob(pixels["marked"]),
+        "native": clean if native == record["clean"] else native,
         "base": record.get("base") or frame_id,
     })
     return Capture(pixels["marked"], {**metadata, "frame_id": view_id})
 
 
 def changed_box(context, before_id: str, after_id: str):
-    """Bound the pixels that differ between two frames of the same geometry.
+    """Bound the pixels that differ between two frames of the same part of the screen.
 
-    Returns None when the frames cannot be compared and False when no pixel differs.
+    The box is in pixels of the later frame's image. Returns None when the frames cannot be compared
+    and False when no pixel differs.
     """
     before = context.get("frame", before_id)
     if before.get("base"):
         before = context.get("frame", before["base"])
     after = context.get("frame", after_id)
+    first, second = _native(before), _native(after)
     if (any(before[key] != after[key] for key in ("target_identity", "crop", "display"))
-            or before["target_identity"] is None
-            or before["metadata"]["dimensions"] != after["metadata"]["dimensions"]):
+            or before["target_identity"] is None or first is None or second is None):
         return None
-    if before["clean"] == after["clean"]:
+    if first == second:
         return False
-    with Image.open(io.BytesIO(context.get_blob(before["clean"]))) as first, \
-            Image.open(io.BytesIO(context.get_blob(after["clean"]))) as second:
-        return ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox() or False
+    with Image.open(io.BytesIO(context.get_blob(first))) as earlier, \
+            Image.open(io.BytesIO(context.get_blob(second))) as later:
+        if earlier.size != later.size:
+            return None
+        box = ImageChops.difference(earlier.convert("RGB"), later.convert("RGB")).getbbox()
+    if not box:
+        return False
+    width, height = after["metadata"]["dimensions"]
+    crop = after["crop"]
+    across, down = width / (crop[2] - crop[0]), height / (crop[3] - crop[1])
+    return (math.floor(box[0] * across), math.floor(box[1] * down),
+            min(width, math.ceil(box[2] * across)), min(height, math.ceil(box[3] * down)))
 
 
 def frame(context, frame_id: str, *, clean: bool = False) -> Capture:

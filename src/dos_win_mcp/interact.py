@@ -43,7 +43,7 @@ _TYPE_NAME = re.compile(r"[A-Z]\w+(\.[A-Z]\w+)+")
 
 
 def _display(data):
-    """Vision works at native resolution. Say so when the guest display is too small for it."""
+    """Say so when the guest display is too small for vision to work on."""
     left, top, right, bottom = vision._desktop_bounds()
     if right - left < 1920 or bottom - top < 1080:
         data["warning"] = f"The guest display is {right - left}x{bottom - top}, below the 1920x1080 minimum."
@@ -144,6 +144,16 @@ def _survey(desktop, app, crop, roles, limit, deadline, popups_only=False, scan_
     return rows, max(0, len(found) - len(rows)), incomplete
 
 
+def _native_region(app, region):
+    """A region is given in pixels of the window's whole image. Return it in the window's own pixels."""
+    if region is None:
+        return None
+    left, top, right, bottom = vision._pixel_integers(region, 4, "region")
+    shown = vision._size(vision._intersection(vision._desktop_bounds(), tuple(app.bounds())))
+    factor = vision.look_scale(shown, vision._window_dpi(app))
+    return [round(value / factor) for value in (left, top, right, bottom)]
+
+
 def _desktop_view(desktop, image):
     native = _native()
     foreground = _foreground(native)
@@ -162,7 +172,7 @@ def _desktop_view(desktop, image):
     data = _display({"outcome": "observed", "windows": windows})
     if not image:
         return Observation(data)
-    frame = vision.capture(desktop.context)
+    frame = vision.capture(desktop.context, fit="look")
     return Observation({**data, "image": frame.metadata["dimensions"]}, frame)
 
 
@@ -170,7 +180,8 @@ def _window_view(desktop, app, *, region=None, image=True, marks=True, limit=80,
                  popups_only=False):
     """Capture one window with its controls numbered. Returns the data and the full frame.
 
-    `popups_only` skips the window's own controls, for a window whose last scan ran out of time.
+    The whole window is sent at the size a display at 100% scaling would show it. A `region`, in
+    pixels of that image, is sent with the pixels of the screen. `popups_only` skips the window's own controls, for a window whose last scan ran out of time.
     """
     native = _native()
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
@@ -181,14 +192,16 @@ def _window_view(desktop, app, *, region=None, image=True, marks=True, limit=80,
     deadline = _deadline(scan_ms)  # One scan budget, however often the window has to be captured.
     for attempt in range(2):
         row = app.validate()
-        crop = vision._capture_bounds(vision._desktop_bounds(), tuple(app.bounds()), region, app.popup_snapshot())
+        part = _native_region(app, region)
+        crop = vision._capture_bounds(vision._desktop_bounds(), tuple(app.bounds()), part, app.popup_snapshot())
         rows, more, incomplete = (_survey(desktop, app, crop, chosen, limit, deadline, popups_only)
                                   if limit else ([], 0, None))
         note["slow"] = bool(popups_only or incomplete == "provider_timeout")
         if popups_only:
             incomplete = "slow_window"
         try:
-            frame = vision.capture(desktop.context, app, region=region, marks=rows, note=note)
+            frame = vision.capture(desktop.context, app, region=part, marks=rows, note=note,
+                                   fit="look" if part is None else "detail")
             break
         except RuntimeError:  # The window moved or a popup closed between the scan and the grab.
             if attempt:
@@ -297,7 +310,11 @@ class _Watch:
     """
 
     def __init__(self, desktop, app, region=None):
-        self.desktop, self.app, self.region, self.native = desktop, app, region, _native()
+        self.desktop, self.app, self.native = desktop, app, _native()
+        try:
+            self.region = _native_region(app, region) if app is not None else None
+        except StaleWindowError:
+            self.region = None
         self.start = self.active = _now()  # `active` is the last moment of change or busyness.
         self.changed, self.fronts = False, {}
         self.shape, self.image = self._sample()
@@ -342,14 +359,14 @@ class _Watch:
     def since(self, context, frame_id):
         """Count what already differs from an earlier frame of the window as change."""
         record = context.get("frame", frame_id)
-        box = self.shape[3]
-        if record["metadata"]["scale"] != [1, 1] or box is None or self.image is None:
+        box, pixels = self.shape[3], vision._native(record)
+        if pixels is None or box is None or self.image is None:
             return
         shared = vision._intersection(tuple(record["crop"]), box)
         if min(vision._size(shared)) <= 0:
             self.changed = True  # The window moved off where the frame saw it.
             return
-        with Image.open(io.BytesIO(context.get_blob(record["clean"]))) as earlier:
+        with Image.open(io.BytesIO(context.get_blob(pixels))) as earlier:
             origin = record["crop"]
             then = earlier.crop((shared[0] - origin[0], shared[1] - origin[1],
                                  shared[2] - origin[0], shared[3] - origin[1]))
@@ -486,7 +503,8 @@ def wait(desktop, until="settled", *, frame_id=None, window=None, title=None, te
     elif app is not None and after != "none" and until != "window":
         try:  # Keep what the window looked like, so that the reply can show what changed.
             note = {"region": note.get("region"), "marks": True, "limit": 80, "roles": None, "slow": False}
-            frame_id = vision.capture(context, app, region=region, note=note).metadata["frame_id"]
+            frame_id = vision.capture(context, app, region=_native_region(app, region),
+                                      note=note).metadata["frame_id"]
         except (RuntimeError, ValueError, StaleWindowError):
             pass
     found, checked = [], [None, None]

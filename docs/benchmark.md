@@ -1,6 +1,6 @@
 # Benchmark against other desktop agents
 
-`scripts/showdown.py` gives the same Windows tasks to several desktop-control contenders and checks each result from the machine's own state, never from what the agent says it did. It compares dos-win-mcp with [Windows-MCP](https://github.com/CursorTouch/Windows-MCP), [Terminator](https://github.com/mediar-ai/terminator) and, optionally, Claude Desktop's built-in computer use. [Read the results of the first run](evidence/showdown-pilot-1/README.md).
+`scripts/showdown.py` gives the same Windows tasks to several desktop-control contenders and checks each result from the machine's own state, never from what the agent says it did. It compares dos-win-mcp with [Windows-MCP](https://github.com/CursorTouch/Windows-MCP), [Terminator](https://github.com/mediar-ai/terminator) and, optionally, Claude Desktop's built-in computer use. [Read the results of the first run](evidence/showdown-pilot-1/README.md) and of [the three later passes of dos-win-mcp](evidence/showdown-pilot-2/README.md).
 
 ## How a run works
 
@@ -40,7 +40,7 @@ python scripts/showdown.py --ssh cade08 --output shared/showdown/pilot-1
 python scripts/showdown.py --ssh cade08 --output shared/showdown/pilot-1 --contenders claude-desktop
 ```
 
-`--ssh` is the target's SSH alias, used to fetch recordings and to copy the portal. `--tasks` and `--contenders` run a subset, and a rerun of a cell is appended and replaces the earlier result in the report. `--model` (default `sonnet`), `--effort` (default `high`), `--limit` (seconds per run, default 600) and `--budget` (USD per headless run, default 5) set the conditions.
+To repeat a pass, give each one its own `--output` folder, since a rerun of a cell replaces the earlier result in the report. `--ssh` is the target's SSH alias, used to fetch recordings and to copy the portal. `--tasks` and `--contenders` run a subset, and a rerun of a cell is appended and replaces the earlier result in the report. `--model` (default `sonnet`), `--effort` (default `high`), `--limit` (seconds per run, default 600) and `--budget` (USD per headless run, default 5) set the conditions.
 
 Each run appends a line to `data/results.jsonl` and saves `recordings/<task>__<contender>.mp4` and `data/transcripts/<task>__<contender>.jsonl`. Write the report, which also lists flagged tool calls that may have reached files, settings or the system without the user interface:
 
