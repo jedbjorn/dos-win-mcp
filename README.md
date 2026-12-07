@@ -1,6 +1,6 @@
 # dos-win-mcp
 
-Inspect and drive a signed-in Windows development VM from an MCP client over SSH. `observe` returns a full-resolution screenshot of a window with its controls numbered, `act` clicks, types into or opens the one you pick and shows what changed, and `wait` holds until a load, dialog or change has happened and says whether it did. One `execute_script` call can query Windows UI Automation, filter a table, drive a dialog, and return JSON and PNG evidence. Record an interaction as MP4 when you need to review the workflow later.
+Inspect and drive a signed-in Windows development VM from an MCP client over SSH. `observe` returns a screenshot of a window with its controls numbered, `act` clicks, types into or opens the one you pick and shows what changed, and `wait` holds until a load, dialog or change has happened and says whether it did. One `execute_script` call can query Windows UI Automation, filter a table, drive a dialog, and return JSON and PNG evidence. Record an interaction as MP4 when you need to review the workflow later.
 
 ## Quick start
 
@@ -63,18 +63,19 @@ On December 7, 2026, the `observe`, `act` and `wait` tools passed 36 of 36 fixtu
 
 ## Comparison with other desktop agents
 
-On December 7, 2026, we gave nine Windows tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's built-in computer use on a Windows 11 laptop. The MCP servers were each driven by headless Claude Code with only that server's tools, Sonnet 5.5 at high effort, and the same prompt. Every result was checked from the machine's state.
+On December 7 and 8, 2026, we gave nine Windows tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's built-in computer use on a Windows 11 laptop. The MCP servers were each driven by headless Claude Code with only that server's tools, Sonnet 5.5 at high effort, and the same prompt. Every result was checked from the machine's state.
 
 | Contender | Passed | Total time | Tool calls | Cost |
 | --- | ---: | ---: | ---: | ---: |
-| dos-win-mcp | 9/9 | 239 s | 80 | $1.00 |
+| dos-win-mcp | 27/27 | 226 s | 80 | $0.72 |
 | Windows-MCP | 9/9 | 239 s | 141 | $0.91 |
 | Terminator | 9/9 | 715 s | 164 | $2.20 |
 | Claude Desktop | 7/9 | 317 s | 66 | ~$2.61 |
 
-dos-win-mcp and Windows-MCP tied on total time. dos-win-mcp used 43% fewer tool calls and cost about 10% more. On the Edge task, which hunts through settings pages, Windows-MCP was faster and cheaper, because each dos-win-mcp reply carries a fresh screenshot. Terminator passed every task but took three times as long. Both Claude Desktop failures came from its own access limits: Edge is granted view-only and File Explorer left-click only. Its cost is worked out from token counts, since it ran on a subscription.
+The dos-win-mcp row is the mean of three passes on December 8, and the others are one pass each on December 7. dos-win-mcp passed every run, used 43% fewer tool calls than Windows-MCP, cost 21% less and took about the same time. On the Edge task, which hunts through settings pages, the two cost the same ($0.35), and dos-win-mcp took 101 s to Windows-MCP's 93 s. Terminator passed every task but took three times as long. Both Claude Desktop failures came from its own access limits: Edge is granted view-only and File Explorer left-click only. Its cost is worked out from token counts, since it ran on a subscription.
 
-This was a pilot with one run per cell, so differences of a few seconds are noise. Four tasks use this project's own fixture, which dos-win-mcp was developed against. Five tasks were rerun for all contenders after a harness fault that started the task windows elevated. Claude Desktop was told the fixture's program name, which the others did not need. Windows-MCP ran with `--no-control`.
+In the first run dos-win-mcp cost $1.00, more than Windows-MCP, because it sent every screenshot at the laptop's 150% scaling. It now sends a window at the size a display at 100% scaling would show it, and the December 8 passes measure that change. Passes of dos-win-mcp ranged from $0.62 to $0.78 and from 206 s to 245 s. The other contenders have one run per cell, so differences of a few seconds are noise. Four tasks use this project's own fixture, which dos-win-mcp was developed against. Five tasks were rerun for all contenders after a harness fault that started the task windows elevated. Claude Desktop was told the fixture's program name, which the others did not need. Windows-MCP ran with `--no-control`.
 
-- [Read the full results, notes and recordings](docs/evidence/showdown-pilot-1/README.md)
+- [Read the December 8 passes of dos-win-mcp](docs/evidence/showdown-pilot-2/README.md)
+- [Read the full results, notes and recordings of the first run](docs/evidence/showdown-pilot-1/README.md)
 - [Run the benchmark](docs/benchmark.md)

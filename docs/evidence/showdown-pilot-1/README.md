@@ -2,6 +2,8 @@
 
 Model `claude-sonnet-5-5` at effort `high`, on `cade08`. One run per cell. Limit 600 s per run.
 
+A later change to dos-win-mcp lowered its cost from the $1.00 reported here to $0.72 a pass. [Read the three passes that measured it](../showdown-pilot-2/README.md).
+
 This page is the report written by [`scripts/showdown_report.py`](../../../scripts/showdown_report.py) for the run of December 7, 2026, with links adjusted for this folder. [Read how to run the benchmark](../../benchmark.md).
 
 ## Files in this folder
