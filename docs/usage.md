@@ -35,7 +35,7 @@ Point a Streamable HTTP MCP client at `http://127.0.0.1:8765/mcp` or run `python
 
 ## Look and act
 
-`observe` and `act` need no script. Use a guest display of at least 1920×1080. Screenshots are returned at native resolution.
+`observe` and `act` need no script. Use a guest display of at least 1920×1080. A whole window is returned at the size a display at 100% scaling would show it, and at most 1920×1080 pixels, because an image costs tokens by its pixel count. Pass `region` to `observe` to get part of it with every pixel of the screen.
 
 1. Call `observe` with no arguments and take the `ref` of the window you want.
 2. Call `observe` with that `window`. The reply lists the controls as numbered lines, includes the numbered screenshot and gives a `frame_id`.

@@ -149,10 +149,12 @@ def build_server(runtime, port=8765):
 
     @mcp.tool(description=(
         "Look at the Windows desktop. With no window: the open windows and their refs. With a window ref: "
-        "the window is brought to the foreground and returned as a full-resolution screenshot with its "
+        "the window is brought to the foreground and returned as a screenshot with its "
         "controls numbered, the same controls as text lines "
         "(number, role, name, value, state), any open dialogs and a frame_id. Pass frame_id and a number "
-        "to act. region is [left, top, right, bottom] in window pixels. image=false returns the text only."
+        "to act. The screenshot is the size a display at 100% scaling would show. To read small text, pass "
+        "region, [left, top, right, bottom] in pixels of that screenshot: it comes back with every pixel "
+        "of the screen. image=false returns the text only."
     ))
     async def observe(window: str | None = None, region: list[int] | None = None, image: bool | None = None,
                       marks: bool = True, limit: int = 80, roles: list[str] | None = None,
@@ -198,7 +200,7 @@ def build_server(runtime, port=8765):
         "title contains title is open), closed (the window closed), text or gone (a control name "
         "containing text is present or absent). Pass the frame_id of your last observation, or a window "
         "ref. With neither, the foreground window is watched. region limits the watched pixels to "
-        "[left, top, right, bottom] of the window. Call again to keep waiting after a timeout."
+        "[left, top, right, bottom] of the window's screenshot. Call again to keep waiting after a timeout."
     ))
     async def wait(until: Literal["settled", "changed", "window", "closed", "text", "gone"] = "settled",
                    frame_id: str | None = None, window: str | None = None, title: str | None = None,

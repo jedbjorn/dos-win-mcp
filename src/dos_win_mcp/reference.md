@@ -8,7 +8,7 @@ emit.data(windows)
 emit.image(win.capture())
 ```
 
-Captures are native resolution. Keep them that way for vision: crop with `region` to send less, and leave `resize` for the rare case that needs a thumbnail. The guest display should be at least 1920×1080.
+An image costs tokens by its pixel count, so `observe`, `act` and `wait` send a whole window at the size a display at 100% scaling would show it, and never more than 1920×1080 pixels. A `region` of that image comes back with every pixel of the screen, up to the same limit. Script captures are native resolution unless you pass `fit` or `resize`. The guest display should be at least 1920×1080.
 
 ## Look and act without a script
 
@@ -27,7 +27,7 @@ Two tools cover exploring and single steps. `observe()` lists the open windows. 
 
 `key`, `type` and `focus` can take `window=ref` in place of a frame. The reply has an `outcome`. `done` means the input or pattern call was sent. `changed` means the frame was stale (see `reason`) and nothing was sent. `rejected` means the control cannot do that. The observation that follows is of the same window, or of the dialog or window that took the foreground, with `previous_window` saying which window you left and whether it closed. `changed_region` bounds the pixels that differ from the frame you acted on, and `pixels_changed: false` says nothing visibly happened. `after` picks the image: `full` (default), `changed` (a native-resolution cut of the changed pixels, with `view` giving its place in the window, and marks and points still valid against the returned `frame_id`), `text` (controls only) or `none` (skip the observation).
 
-`observe` also takes `region` (window pixels), `image=False` for text only (static text is then listed too), `marks=False` for a clean image, `limit` (default 80, the rest counted in `more_controls`), `roles` to choose control types, and `focus=False` to leave the window order alone. Title-bar buttons and scroll-bar arrows are left out.
+`observe` also takes `region` (left, top, right, bottom in pixels of the window's whole image, returned at the screen's resolution for reading small text), `image=False` for text only (static text is then listed too), `marks=False` for a clean image, `limit` (default 80, the rest counted in `more_controls`), `roles` to choose control types, and `focus=False` to leave the window order alone. Title-bar buttons and scroll-bar arrows are left out.
 
 Some applications answer UI Automation slowly. Revit's project window needs about 35 seconds for its whole tree. The scan stops at its budget (`scan_ms`, default 4000 in scripts) and the observation lists what it reached, with `incomplete: "provider_timeout"`. Open popups are scanned first, so a menu or list that an action opened is listed even then. After an action on such a window only its popups are rescanned (`incomplete: "slow_window"`), which keeps each step quick. Work from the screenshot there: use `x` and `y` for the window itself and marks for its popups and dialogs, or pass `limit=0` to skip the scan.
 
@@ -124,7 +124,7 @@ Waits accept `timeout_ms=3000` and `poll_ms=100`. `wait_for_control(**selectors)
 
 ## Capture and record
 
-`win.capture(region=None, resize=None, marks=None)` captures desktop pixels. `app.capture(...)` captures the visible window together with its open popups, which may extend past its frame. Use a left/top/right/bottom crop rectangle, relative to the window for window captures. `resize` is a width/height pair. Marks take query records with bounds, name, role and ref. The returned frame has PNG bytes in `.png` and a JSON `.metadata` dictionary with frame ID, target, UTC timestamp, dimensions, scale, crop origin, popup bounds and overlay legend. `win.frame(frame_id, clean=True)` reloads the clean copy.
+`win.capture(region=None, resize=None, fit=None, marks=None)` captures desktop pixels. `app.capture(...)` captures the visible window together with its open popups, which may extend past its frame. Use a left/top/right/bottom crop rectangle, relative to the window for window captures. `resize` is a width/height pair. `fit="look"` sizes the image as `observe` does, and `fit="detail"` only limits it to 1920×1080 pixels. Coordinates of a resized frame still map to the screen. Marks take query records with bounds, name, role and ref. The returned frame has PNG bytes in `.png` and a JSON `.metadata` dictionary with frame ID, target, UTC timestamp, dimensions, scale, crop origin, popup bounds and overlay legend. `win.frame(frame_id, clean=True)` reloads the clean copy.
 
 `app.click(image_x, image_y, frame_id=frame_id)` maps a bound-window frame to the current desktop, as does `app.hover(image_x, image_y, frame_id=frame_id)`. Check its `state`. A `changed` response explains why the script should recapture, including a popup that opened or closed since the frame (`popup_changed`). A `sent` response includes the screen point. Verify the effect in the application.
 
