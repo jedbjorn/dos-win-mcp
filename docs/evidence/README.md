@@ -45,6 +45,44 @@ The main ribbon exceeded an initial UI Automation scan deadline. During developm
 
 The fixture opened and closed its Project Units dialog while a recording continued across script workers and an MCP reconnection. We compared the downloaded file with the guest file by SHA-256, retrieved the same bytes through SSH stdio, and decoded the clip. The 57,074-byte MP4 contains one H.264 video stream, 706 × 462 pixels, 57 frames at 10 fps. A separate two-second recording finalized automatically. [Play the 5.7-second fixture recording](fixture-dialog.mp4).
 
+## Popups, pointer verbs, observe and act
+
+On December 7, 2026, we extended the candidate on the same VM and reran the fixture trial from the working tree on branch `popup-input-verbs`, installed as a wheel. The fixture gained a drop-down list, a canvas context menu and two delayed tasks. The trial gained seven workflows: two scripted ones for the list and the menu, three that use only the `observe` and `act` tools, as a model would, with no script, and two that wait for the delayed tasks.
+
+All 36 runs passed at 100% scale and all 36 at 150%. The times are client wall-clock medians of three runs, summed over the workflow's tool calls.
+
+| Workflow and independent check | Tool calls | Median at 100% | Median at 150% |
+| --- | ---: | ---: | ---: |
+| Script: open the drop-down list, click an item, and match the fixture's logged selection | 1 | 1,384 ms | 1,407 ms |
+| Script: right-click the canvas, read the context menu from its popup, click an item | 1 | 1,161 ms | 1,161 ms |
+| `observe`/`act`: find the fixture, open the list by its number, pick an item | 4 | 3,663 ms | 3,693 ms |
+| `observe`/`act`: open Project Units, follow the dialog, cancel it and return | 4 | 3,360 ms | 3,426 ms |
+| `observe`/`act`: click the canvas target by pixel, right-click it, pick a menu item | 5 | 4,800 ms | 4,803 ms |
+| `wait`: start a 2.5-second background task, wait for the text that marks its end | 4 | 5,635 ms | 5,525 ms |
+| `act` with `until`: click a button that blocks the UI thread for 2.5 seconds, then confirm a quiet window reports no change | 4 | 7,222 ms | 7,473 ms |
+
+The five original workflows passed again at both scales. Their medians at 100% scale ranged from 32% faster to 0.3% slower than on December 4. Across both scales, a single `observe` or `act` call that waits for nothing took 352 to 1,572 ms (median 940 ms). A prepared script remains faster for a known sequence. The tools remove the script a model would write for each look and each step.
+
+Before the change, a click on an open menu, drop-down list or context menu was rejected by the input-target check in Notepad and in the fixture. `app.focus()` also failed when a hidden console window held the foreground, and now succeeds through a zero-pixel input event.
+
+### Waiting
+
+`wait`, and `act` with `until`, return when something has happened and say whether it did. In the two trial workflows above, the wait for the task's text ended 2.2 to 2.4 seconds in, after the fixture had logged the task complete. The click on the blocking button returned after 3.3 to 3.6 seconds, once the window answered messages again and had been quiet for 600 ms. A wait for a change on the idle fixture returned `timeout` with `still: unchanged` at its 1.2-second limit.
+
+In Revit, the click on OK in the New Project dialog with `until` set to `settled` returned after 10 seconds of waiting with the loaded project window. Without it, the same click had returned the Home window while the project was still loading. A wait for the Revit window at startup returned `interrupted` after 16.6 seconds with the add-in failure dialog that had taken the foreground. Launch to the Home window, through three such dialogs, then took 30 seconds in five calls with no fixed delay.
+
+Counting the "application starting" cursor as busy held every wait for about five seconds, because Windows shows it whenever a script worker process starts. Only the hourglass cursor counts.
+
+### Revit 2026.4
+
+Revit started behind three real add-in failure dialogs. One `act` call each (about one second) clicked Close and returned the next dialog, then the Home window. From there `observe` numbered 24 controls in 3.9 seconds, a click on the numbered New button returned the New Project dialog with its seven controls, and OK opened a project.
+
+With a project open, Revit's UI Automation tree took 33 to 42 seconds to read in full (736 elements, in one cached request), so a control listing of that window is impractical. `observe` returns the 1920 × 1040 screenshot alone in 0.5 seconds with the scan skipped, or with the controls reached in four seconds. A click by pixel on the Wall drop-down arrow opened the ribbon popup, which was detected and numbered in 3.6 seconds, including disabled items. A hover over a numbered item showed Revit's tooltip, which was correctly left out of the popups. Keys and pixel clicks on that window took 0.7 to 1.0 seconds. Revit closed afterward with no project saved.
+
+## Comparison with other desktop agents
+
+On December 7, 2026, a separate benchmark gave nine tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's computer use on a Windows 11 laptop, not W10C. dos-win-mcp and Windows-MCP each passed 9/9 in 239 s, Terminator 9/9 in 715 s and Claude Desktop 7/9 in 317 s. One run per cell, so small differences are noise. [Read the report, notes, result data, recordings and transcripts](showdown-pilot-1/README.md). The folder lists what was left out for privacy. [Run the benchmark](../benchmark.md).
+
 ## Reproduce the paired table read
 
 To reproduce, start both servers in the same interactive session with the fixture visible. The measured baseline used Python 3.14.10 and `windows-mcp==0.9.1`, with anonymized telemetry disabled. Start it with `python -m windows_mcp serve --transport streamable-http --host 127.0.0.1 --port 8770 --no-control --stateless-http`. Forward the candidate and baseline ports over SSH, then run the comparator from the development host using the guest path of the baseline interpreter.

@@ -1,0 +1,10 @@
+{
+ "dos-win-mcp": {"version": "branch popup-input-verbs (working tree)", "tools": 4, "schema": "6.6 kB",
+                 "ran": "Headless Claude Code, only this server's tools"},
+ "windows-mcp": {"version": "Windows-MCP 0.9.1 (CursorTouch)", "tools": 21, "schema": "30.1 kB",
+                 "ran": "Headless Claude Code, only this server's tools; started with --no-control"},
+ "terminator": {"version": "terminator-mcp-agent 0.24.28 (mediar-ai)", "tools": 35, "schema": "151.8 kB",
+                "ran": "Headless Claude Code, only this server's tools"},
+ "claude-desktop": {"version": "Claude for Windows 18.35363.2.0, built-in computer use", "tools": "n/a", "schema": "n/a",
+                    "ran": "The app itself, a new session per task in the MCP Testing environment"}
+}

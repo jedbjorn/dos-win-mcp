@@ -5,6 +5,7 @@ import asyncio
 import base64
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
+from io import BytesIO
 import json
 from pathlib import Path
 from time import monotonic
@@ -14,6 +15,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import ImageContent, TextContent
+from PIL import Image
 
 from smoke import RUN_URI, read_text, require
 
@@ -125,6 +127,40 @@ emit.data({"recapture": second, "canvas_control_children": len(children), "dpi":
 emit.image(current)
 """
 
+DROPDOWN = """\
+app = win.bind(title=args["title"])
+app.focus()
+combo = app.find(name="Display Units", role="ComboBox")
+choice = "Imperial" if combo.value == "Metric" else "Metric"
+combo.click()  # This WinForms list has no ExpandCollapse pattern.
+app.wait_for_popup()
+rows = app.query(role="ListItem", ancestor="Display Units", fields=["ref", "name", "bounds"])
+frame = app.capture(marks=rows)
+app.element(next(row["ref"] for row in rows if row["name"] == choice)).click()
+observed = app.wait_for_value(choice, name="Display Units", role="ComboBox")
+app.wait_for_popup(present=False)
+emit.verified({"display_units": observed})
+emit.data({"display_units": observed, "choices": [row["name"] for row in rows],
+           "popups": frame.metadata["popups"], "window": frame.metadata["target_bounds"]})
+emit.image(frame)
+"""
+
+CONTEXT_MENU = """\
+app = win.bind(title=args["title"])
+app.focus()
+app.find(name="Trial Canvas").click(button="right")
+menu = win.bind(app.wait_for_popup()[0]["ref"])
+rows = menu.query(role="MenuItem", fields=["ref", "name", "bounds"])
+frame = menu.capture(marks=rows)
+before = app.capture()
+menu.element(next(row["ref"] for row in rows if row["name"] == "Describe Canvas")).click()
+app.wait_for_popup(present=False)
+stale = app.click(10, 10, frame_id=before.metadata["frame_id"])
+assert stale["state"] == "changed" and stale["reason"] == "popup_changed", stale
+emit.data({"items": [row["name"] for row in rows], "menu_pixels": frame.metadata["dimensions"], "stale": stale})
+emit.image(frame)
+"""
+
 INTERRUPT = """\
 from time import sleep
 
@@ -137,6 +173,28 @@ emit.verified({"counter_text": counter})
 emit.data({"counter_text": counter})
 sleep(60)
 """
+
+
+def mark(reply, role, name):
+    """Return the number an observation gave a control."""
+    wanted = f'{role} "{name}"'
+    for line in reply["controls"]:
+        number, _, rest = line.partition(" ")
+        if rest == wanted or rest.startswith(wanted + " "):
+            return int(number)
+    raise RuntimeError(f"No {wanted} among {reply['controls']}")
+
+
+def canvas_target(png):
+    """Find the centre of the blue canvas target in a window screenshot."""
+    with Image.open(BytesIO(png)) as image:
+        rgb = image.convert("RGB")
+    pixels = rgb.tobytes()
+    found = [i // 3 for i in range(0, len(pixels), 3) if pixels[i:i + 3] == bytes((19, 114, 232))]
+    require(found, "The canvas target is absent from the observation")
+    x = [i % rgb.width for i in found]
+    y = [i // rgb.width for i in found]
+    return (min(x) + max(x)) // 2, (min(y) + max(y)) // 2
 
 
 @asynccontextmanager
@@ -182,6 +240,44 @@ class Trial:
             return run
         finally:
             entry["wall_ms"] = round((monotonic() - started) * 1000)
+
+    async def tool(self, session, name, arguments, *, timeout=10_000):
+        """Call observe or act as a model would and keep its compact reply and images."""
+        entry = {"tool": name, "kind": "workflow", "request": {**arguments, "timeout_ms": timeout}}
+        self.report["calls"].append(entry)
+        started = monotonic()
+        try:
+            result = await asyncio.wait_for(session.call_tool(name, entry["request"]), timeout / 1000 + 8)
+            require(result.content and isinstance(result.content[0], TextContent), "Missing tool reply")
+            reply = json.loads(result.content[0].text)
+            entry["run"] = reply
+            entry["reply_bytes"] = len(result.content[0].text.encode())
+            entry["image_bytes"] = 0
+            images = []
+            for index, content in enumerate(result.content[1:], 1):
+                if isinstance(content, ImageContent):
+                    image = base64.b64decode(content.data, validate=True)
+                    file_name = f"call-{len(self.report['calls']):03}-{index}.png"
+                    (self.options.output / file_name).write_bytes(image)
+                    entry.setdefault("images", []).append(file_name)
+                    entry["image_bytes"] += len(image)
+                    images.append(image)
+            require(reply["state"] == "completed" and not result.is_error, f"{reply['state']}: {reply.get('error', '')}")
+            return reply, images
+        finally:
+            entry["wall_ms"] = round((monotonic() - started) * 1000)
+
+    async def look(self, session):
+        """Find the fixture among the open windows and observe it."""
+        listing, _ = await self.tool(session, "observe", {})
+        matches = [window for window in listing["windows"] if window["title"] == self.options.title]
+        require(len(matches) == 1, f"Expected one fixture window: {listing['windows']}")
+        return await self.tool(session, "observe", {"window": matches[0]["ref"]})
+
+    async def step(self, session, seen, action, **target):
+        reply, _ = await self.tool(session, "act", {"action": action, "frame_id": seen["frame_id"], **target})
+        require(reply["outcome"] == "done", f"{action} was not sent: {reply}")
+        return reply
 
     async def log(self, session):
         run = await self.call(session, FIXTURE_LOG, kind="fixture_evidence")
@@ -249,6 +345,64 @@ class Trial:
                 require(len(run["images"]) == 2, "Both pre-move and post-move captures must be emitted")
             elif name == "interrupt":
                 await self.interrupt(session, before[-1]["counter"] + 1)
+            elif name == "dropdown":
+                run = await self.call(session, DROPDOWN)
+                selected = run["data"][0]
+                require(selected["choices"] == ["Metric", "Imperial", "Survey"], f"Unexpected choices: {selected}")
+                require(len(selected["popups"]) == 1 and len(run["images"]) == 1, "The open list was not captured")
+            elif name == "act_dropdown":
+                seen, _ = await self.look(session)
+                combo = next(line for line in seen["controls"] if 'ComboBox "Display Units"' in line)
+                choice = "Imperial" if '= "Metric"' in combo else "Metric"
+                opened = await self.step(session, seen, "click", mark=mark(seen, "ComboBox", "Display Units"))
+                require(opened.get("popups") == 1, f"The list did not open: {opened}")
+                picked = await self.step(session, opened, "click", mark=mark(opened, "ListItem", choice),
+                                         after="changed")
+                require(any(f'ComboBox "Display Units" = "{choice}"' in line for line in picked["controls"]),
+                        f"Not selected: {picked}")
+                selected = {"display_units": choice}
+            elif name == "act_modal":
+                seen, _ = await self.look(session)
+                opened = await self.step(session, seen, "click", mark=mark(seen, "Button", "Open Project Units"))
+                require(opened["window"]["title"] == "Project Units", f"The dialog was not observed: {opened}")
+                closed = await self.step(session, opened, "click", mark=mark(opened, "Button", "Cancel"),
+                                         after="text")
+                require(closed["window"]["title"] == self.options.title and closed["previous_window"]["closed"],
+                        f"The fixture was not observed after the dialog closed: {closed}")
+            elif name == "wait_text":
+                # The window stays responsive and still while the task runs. Only its text says it finished.
+                seen, _ = await self.look(session)
+                working = await self.step(session, seen, "click", mark=mark(seen, "Button", "Run Background Task"),
+                                          after="text")
+                waited, _ = await self.tool(session, "wait", {"until": "text", "frame_id": working["frame_id"],
+                                                              "text": "Task: complete", "after": "text"})
+                require(waited["outcome"] == "done" and 1500 <= waited["wait"]["ms"] <= 6000,
+                        f"The wait did not end with the task: {waited}")
+            elif name == "act_until":
+                # The click blocks the UI thread. One call returns once the window answers again.
+                seen, _ = await self.look(session)
+                done = await self.step(session, seen, "click", mark=mark(seen, "Button", "Run Blocking Task"),
+                                       until="settled", after="text")
+                require(done["wait"]["met"] and done["wait"]["changed"] and 2000 <= done["wait"]["ms"] <= 8000,
+                        f"The action did not wait for its effect: {done}")
+                idle, _ = await self.tool(session, "wait", {"until": "changed", "frame_id": done["frame_id"],
+                                                            "after": "none"}, timeout=1200)
+                require(idle["outcome"] == "timeout" and idle["wait"]["still"] == "unchanged",
+                        f"A quiet window was reported as changed: {idle}")
+            elif name == "act_context_menu":
+                seen, images = await self.look(session)
+                require(len(images) == 1, "The observation returned no screenshot")
+                x, y = canvas_target(images[0])
+                hit = await self.step(session, seen, "click", x=x, y=y, after="text")
+                menu = await self.step(session, hit, "right_click", x=x, y=y)
+                require(menu.get("popups") == 1, f"The context menu did not open: {menu}")
+                done = await self.step(session, menu, "click", mark=mark(menu, "MenuItem", "Describe Canvas"),
+                                       after="changed")
+                require("popups" not in done, f"The context menu stayed open: {done}")
+            elif name == "context_menu":
+                run = await self.call(session, CONTEXT_MENU)
+                require(run["data"][0]["items"] == ["Describe Canvas", "Reset Counter"], f"Unexpected menu: {run['data']}")
+                require(len(run["images"]) == 1, "The context menu was not captured")
             else:
                 button = "Open Project Units" if name == "expected_modal" else "Open Alternate Modal"
                 try:
@@ -275,8 +429,17 @@ class Trial:
                 "unexpected_modal": ["modal_unexpected_opened", "modal_unexpected_closed"],
                 "canvas": ["canvas_hit", "fixture_moved", "canvas_hit"],
                 "interrupt": ["counter_incremented"],
+                "dropdown": ["units_selected"],
+                "context_menu": ["canvas_described"],
+                "act_dropdown": ["units_selected"],
+                "act_modal": ["modal_expected_opened", "modal_expected_closed"],
+                "act_context_menu": ["canvas_hit", "canvas_described"],
+                "wait_text": ["task_started", "task_completed"],
+                "act_until": ["blocking_started", "blocking_completed"],
             }
             require(labels == expected_labels[name], f"Unexpected independent fixture events: {labels}")
+            if name.endswith("dropdown"):
+                require(events[0]["detail"] == selected["display_units"], "Fixture logged a different selection")
             if name.endswith("_modal"):
                 require(events[-1]["owner_focused"], "Fixture observed that focus was not restored")
             if name == "interrupt":
@@ -302,7 +465,9 @@ class Trial:
             if self.options.scale:
                 require(log[0]["dpi"] == self.options.scale * 96 // 100, f"Fixture reported DPI {log[0]['dpi']}")
             for number in range(1, self.options.repeats + 1):
-                for case in ("table", "expected_modal", "unexpected_modal", "canvas", "interrupt"):
+                for case in ("table", "expected_modal", "unexpected_modal", "canvas", "interrupt",
+                             "dropdown", "context_menu", "act_dropdown", "act_modal", "act_context_menu",
+                             "wait_text", "act_until"):
                     await self.case(session, case, number)
 
 

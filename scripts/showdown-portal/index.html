@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbour Street Project Portal</title>
+<style>
+  body { font-family: Segoe UI, Arial, sans-serif; margin: 2em; color: #1c2733; }
+  h1 { margin-bottom: 0.2em; }
+  .error { background: #c62828; color: white; padding: 1em; border-radius: 6px; font-weight: 600; }
+  table { border-collapse: collapse; margin: 1em 0; }
+  th, td { border: 1px solid #9aa7b4; padding: 0.4em 0.9em; text-align: left; }
+  th { background: #e4ebf2; }
+  .ok { color: #1b7f3b; font-weight: 600; }
+  .late { color: #b45309; font-weight: 600; }
+  img { border: 1px solid #9aa7b4; display: block; }
+</style>
+</head>
+<body>
+<h1>Harbour Street Project Portal</h1>
+<p>Stage 3 construction. Updated daily by the site team.</p>
+<div id="error" class="error">Portal could not start. The status board needs scripts to run in this browser.</div>
+<div id="board" hidden>
+  <h2>Status board</h2>
+  <table id="status"><tr><th>Package</th><th>Owner</th><th>Status</th></tr></table>
+</div>
+<h2>Site photo</h2>
+<img src="/photo.png" width="480" height="270" alt="">
+<h2>Documents</h2>
+<p><a href="/drawing-register.csv">Download the drawing register (CSV)</a></p>
+<script>
+  const rows = [["Foundations", "Okafor", "Complete", "ok"], ["Steel frame", "Lindqvist", "On programme", "ok"],
+                ["Facade", "Moreau", "Two weeks late", "late"], ["Services", "Tanaka", "On programme", "ok"]];
+  const table = document.getElementById("status");
+  for (const [name, owner, status, mark] of rows) {
+    const row = table.insertRow();
+    row.insertCell().textContent = name;
+    row.insertCell().textContent = owner;
+    const cell = row.insertCell();
+    cell.textContent = status;
+    cell.className = mark;
+  }
+  document.getElementById("error").hidden = true;
+  document.getElementById("board").hidden = false;
+  fetch("/beacon?scripts=1");
+</script>
+</body>
+</html>

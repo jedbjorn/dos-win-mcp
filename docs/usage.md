@@ -33,6 +33,19 @@ ssh -NT -L 127.0.0.1:8765:127.0.0.1:8765 w10c
 
 Point a Streamable HTTP MCP client at `http://127.0.0.1:8765/mcp` or run `python scripts/smoke.py` from the host checkout. If you choose a custom guest port, pass `--port` to `serve` or `attach` and adjust the tunnel and client URL accordingly.
 
+## Look and act
+
+`observe` and `act` need no script. Use a guest display of at least 1920×1080. Screenshots are returned at native resolution.
+
+1. Call `observe` with no arguments and take the `ref` of the window you want.
+2. Call `observe` with that `window`. The reply lists the controls as numbered lines, includes the numbered screenshot and gives a `frame_id`.
+3. Call `act` with an `action`, the `frame_id` and the `mark` of a control, or `x` and `y` in the screenshot for a surface without controls. The reply says whether the input was sent and returns the next observation, which follows a dialog that opens or closes.
+4. When a step takes time, pass `until` to `act`, or call `wait` afterward. `until` set to `settled` returns once the screen is quiet and the application answers again. `wait` can also hold for a change, a window title, a window closing, or text appearing or going away. The reply says whether that happened, and how long it took.
+
+Each call takes about 0.4 to 1.6 seconds on the W10C fixture (median 0.9 seconds), plus whatever it waits for. Switch to `execute_script` when a task loops over many controls, reads a table, or should check its own result.
+
+Revit's project window answers UI Automation too slowly to list in full. `observe` returns its screenshot with whatever the scan reached in four seconds, and `observe` with `limit` set to 0 returns the screenshot alone in about half a second. Click the ribbon and the canvas by `x` and `y`. Menus, drop-down lists and dialogs that open are numbered as usual.
+
 ## Write and recover a script
 
 Each new script runs in a fresh worker with `win`, `emit`, and a JSON object named `args`. Pass inputs with `args` and use `emit.data(value)` and `emit.image(frame)` for results. Use the `ref` returned by `win.windows()` to bind a specific window in later calls. After an action, check the application state and use `emit.verified(observed)` to record the observed postcondition. [Read the Python signatures and examples](../src/dos_win_mcp/reference.md).
@@ -71,7 +84,7 @@ With the SSH tunnel active, use the absolute Windows log path printed by the fix
 python scripts/trial.py --log-path 'C:\path\printed-by-fixture\dos-win-fixture.jsonl' --output ./trial-results --repeats 3
 ```
 
-The trial saves tool transcripts, PNGs, elapsed times, and independently logged fixture events. Restart the fixture before each trial. With the fixture open, `python scripts/recording_smoke.py fixture.mp4` records a dialog across two MCP connections, downloads the MP4 to a new file, and compares its SHA-256 with the guest file. [See the recorded fixture results and paired benchmark](evidence/README.md).
+The trial saves tool transcripts, PNGs, elapsed times, and independently logged fixture events. Restart the fixture before each trial. With the fixture open, `python scripts/recording_smoke.py fixture.mp4` records a dialog across two MCP connections, downloads the MP4 to a new file, and compares its SHA-256 with the guest file. [See the recorded fixture results and paired benchmark](evidence/README.md). To compare dos-win-mcp with other desktop agents on Windows tasks, [run the benchmark](benchmark.md).
 
 For the portable regression suite, install the checkout with its `test` extra and run pytest from the repository root.
 

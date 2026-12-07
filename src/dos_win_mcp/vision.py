@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from operator import index
 
-from PIL import Image, ImageDraw, ImageFont, ImageGrab
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageGrab
 
 
 Bounds = tuple[int, int, int, int]
@@ -64,8 +64,16 @@ def _pixel_integers(values: Sequence[int], count: int, name: str) -> tuple[int, 
     return coordinates
 
 
-def _capture_bounds(display: Bounds, target: Bounds | None, region: Sequence[int] | None) -> Bounds:
-    bounds = display if target is None else _intersection(display, target)
+def _capture_bounds(display: Bounds, target: Bounds | None, region: Sequence[int] | None,
+                    popups: Sequence[Sequence[int]] = ()) -> Bounds:
+    """Crop to the target window and its open popups. A region stays relative to the window."""
+    bounds = display
+    if target is not None:
+        frames = [target, *(popup[1:] for popup in popups)]
+        bounds = _intersection(display, (
+            min(frame[0] for frame in frames), min(frame[1] for frame in frames),
+            max(frame[2] for frame in frames), max(frame[3] for frame in frames),
+        ))
     if region is not None:
         left, top, right, bottom = _pixel_integers(region, 4, "region")
         if right <= left or bottom <= top:
@@ -119,8 +127,23 @@ def _legend(marks: Iterable[Mapping] | None, crop: Bounds, scale: tuple[float, f
                 "role": row.get("role"),
                 "name": row.get("name"),
                 "bounds": list(bounds),
+                **{key: row[key] for key in ("window", "detail") if row.get(key) is not None},
             })
     return legend
+
+
+def _label_origin(entry: dict, size: Point, image: Point, taken: list[Bounds]) -> Point:
+    """Place a number left of its box when that hides nothing marked, else inside its right end.
+
+    Text mostly starts at the left of a control, so both places keep it readable.
+    """
+    left, top, right, bottom = entry["bounds"]
+    width, height = size
+    top = min(top, max(0, image[1] - height))
+    outside = (left - width, top, left, top + height)
+    if outside[0] >= 0 and not any(min(_size(_intersection(outside, other))) > 0 for other in taken):
+        return outside[0], top
+    return max(0, min(max(left, right - width), image[0] - width)), top
 
 
 def _annotate(source: Image.Image, legend: list[dict]) -> Image.Image:
@@ -132,28 +155,30 @@ def _annotate(source: Image.Image, legend: list[dict]) -> Image.Image:
         left, top, right, bottom = entry["bounds"]
         draw.rectangle((left, top, right - 1, bottom - 1), outline="black", width=3)
         draw.rectangle((left, top, right - 1, bottom - 1), outline=color, width=1)
+    taken = [tuple(entry["bounds"]) for entry in legend]
     for entry in legend:
         label = str(entry["number"])
         _, _, text_width, text_height = draw.textbbox((0, 0), label, font=font, anchor="lt")
         width, height = text_width + 8, text_height + 6
-        left, top, _, _ = entry["bounds"]
-        left = min(left, max(0, image.width - width))
-        top = min(top, max(0, image.height - height))
+        left, top = _label_origin(entry, (width, height), image.size, taken)
+        taken.append((left, top, left + width, top + height))
         draw.rectangle((left, top, left + width - 1, top + height - 1), fill="black", outline=color)
         draw.text((left + 4, top + 3), label, fill="white", font=font, anchor="lt")
     return image
 
 
-def capture(context, window=None, *, region=None, resize=None, marks=None) -> Capture:
+def capture(context, window=None, *, region=None, resize=None, marks=None, note=None) -> Capture:
     """Capture visible desktop pixels, with an optional crop, resize, and overlay."""
     context.observe("desktop.capture" if window is None else "window.capture")
     target_bounds = target_dpi = None
+    popups = []
     if window is not None:
         window.validate()
         target_bounds = tuple(window.bounds())
         target_dpi = _window_dpi(window)
+        popups = window.popup_snapshot()
     display = _desktop_bounds()
-    crop = _capture_bounds(display, target_bounds, region)
+    crop = _capture_bounds(display, target_bounds, region, popups)
     source_size = _size(crop)
     size = source_size if resize is None else _pixel_integers(resize, 2, "resize")
     if min(size) <= 0:
@@ -165,7 +190,8 @@ def capture(context, window=None, *, region=None, resize=None, marks=None) -> Ca
         raise RuntimeError("Display geometry changed during capture")
     if window is not None:
         window.validate()
-        if target_bounds != tuple(window.bounds()) or target_dpi != _window_dpi(window):
+        if (target_bounds != tuple(window.bounds()) or target_dpi != _window_dpi(window)
+                or popups != window.popup_snapshot()):
             raise RuntimeError("Window geometry changed during capture")
 
     if image.size != size:
@@ -183,6 +209,7 @@ def capture(context, window=None, *, region=None, resize=None, marks=None) -> Ca
         "scale": list(scale),
         "dimensions": list(size),
         "target_bounds": list(target_bounds) if target_bounds is not None else None,
+        "popups": [popup[1:] for popup in popups],
         "dpi": target_dpi,
         "marked": bool(legend),
         "legend": legend,
@@ -193,9 +220,63 @@ def capture(context, window=None, *, region=None, resize=None, marks=None) -> Ca
         "marked": marked_ref,
         "crop": list(crop),
         "display": list(display),
+        "popups": popups,
         "target_identity": window.identity if window is not None else None,
+        "note": note,
     })
     return Capture(marked_png, {**metadata, "frame_id": frame_id})
+
+
+def view(context, frame_id: str, box: Sequence[int]) -> Capture:
+    """Save part of an unscaled frame as a frame of its own, keeping every mark addressable."""
+    record = context.get("frame", frame_id)
+    metadata = record["metadata"]
+    if metadata["scale"] != [1, 1]:
+        raise ValueError("Only an unscaled frame can be cut into a view")
+    width, height = metadata["dimensions"]
+    left, top, right, bottom = _intersection(_pixel_integers(box, 4, "box"), (0, 0, width, height))
+    if right <= left or bottom <= top:
+        raise ValueError("The view has no pixels inside the frame")
+    pixels = {}
+    for kind in ("clean", "marked"):
+        with Image.open(io.BytesIO(context.get_blob(record[kind]))) as image:
+            pixels[kind] = _png(image.crop((left, top, right, bottom)))
+    origin = record["crop"][:2]
+    crop = [origin[0] + left, origin[1] + top, origin[0] + right, origin[1] + bottom]
+    metadata = {
+        **metadata,
+        "crop_origin": crop[:2],
+        "dimensions": [right - left, bottom - top],
+        "legend": [{**entry, "bounds": [entry["bounds"][0] - left, entry["bounds"][1] - top,
+                                         entry["bounds"][2] - left, entry["bounds"][3] - top]}
+                   for entry in metadata["legend"]],
+    }
+    view_id = context.put("frame", {
+        **record, "metadata": metadata, "crop": crop,
+        "clean": context.put_blob(pixels["clean"]), "marked": context.put_blob(pixels["marked"]),
+        "base": record.get("base") or frame_id,
+    })
+    return Capture(pixels["marked"], {**metadata, "frame_id": view_id})
+
+
+def changed_box(context, before_id: str, after_id: str):
+    """Bound the pixels that differ between two frames of the same geometry.
+
+    Returns None when the frames cannot be compared and False when no pixel differs.
+    """
+    before = context.get("frame", before_id)
+    if before.get("base"):
+        before = context.get("frame", before["base"])
+    after = context.get("frame", after_id)
+    if (any(before[key] != after[key] for key in ("target_identity", "crop", "display"))
+            or before["target_identity"] is None
+            or before["metadata"]["dimensions"] != after["metadata"]["dimensions"]):
+        return None
+    if before["clean"] == after["clean"]:
+        return False
+    with Image.open(io.BytesIO(context.get_blob(before["clean"]))) as first, \
+            Image.open(io.BytesIO(context.get_blob(after["clean"]))) as second:
+        return ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox() or False
 
 
 def frame(context, frame_id: str, *, clean: bool = False) -> Capture:
@@ -208,36 +289,59 @@ def frame(context, frame_id: str, *, clean: bool = False) -> Capture:
     return Capture(context.get_blob(record["clean" if clean else "marked"]), metadata)
 
 
-def click(context, window, frame_id: str, x: float, y: float) -> dict:
-    """Click an image coordinate after rechecking the captured window and point."""
-    from .desktop import InputTargetError, StaleWindowError
+def locate(context, window, frame_id: str, x: float, y: float):
+    """Map an image point to the screen. Return the point and bounds, or why the frame is stale."""
+    from .desktop import StaleWindowError
 
-    context.observe("window.click.verify")
     record = context.get("frame", frame_id)
     metadata = record["metadata"]
-
     width, height = metadata["dimensions"]
     if not (0 <= x < width and 0 <= y < height):
         raise ValueError("Click coordinates must be within the captured image")
     left, top, right, bottom = record["crop"]
-    screen_x = min(right - 1, left + math.floor(x * (right - left) / width))
-    screen_y = min(bottom - 1, top + math.floor(y * (bottom - top) / height))
+    point = (min(right - 1, left + math.floor(x * (right - left) / width)),
+             min(bottom - 1, top + math.floor(y * (bottom - top) / height)))
 
     changed = {"state": "changed", "frame_id": frame_id}
     try:
         if record["target_identity"] != window.identity:
-            return {**changed, "reason": "target_mismatch"}
+            return None, {**changed, "reason": "target_mismatch"}
         window.validate()
         current_bounds = list(window.bounds())
         if current_bounds != metadata["target_bounds"]:
-            return {**changed, "reason": "window_moved", "target_bounds": current_bounds}
+            return None, {**changed, "reason": "window_moved", "target_bounds": current_bounds}
         dpi, display = _window_dpi(window), list(_desktop_bounds())
         if dpi != metadata["dpi"] or display != record["display"]:
-            return {**changed, "reason": "display_changed", "dpi": dpi, "display_bounds": display}
-        window.dispatch_click(screen_x, screen_y, expected_bounds=tuple(current_bounds))
+            return None, {**changed, "reason": "display_changed", "dpi": dpi, "display_bounds": display}
+        popups = window.popup_snapshot()
+        if popups != record.get("popups", []):
+            return None, {**changed, "reason": "popup_changed", "popups": [popup[1:] for popup in popups]}
     except StaleWindowError as exc:
-        return {**changed, "reason": "window_closed", "detail": str(exc), "details": exc.details}
-    except InputTargetError as exc:
-        return {**changed, "reason": "input_target_changed", "detail": str(exc), "details": exc.details}
+        return None, {**changed, "reason": "window_closed", "detail": str(exc), "details": exc.details}
+    return (point, tuple(current_bounds)), None
 
+
+def click(context, window, frame_id: str, x: float, y: float, *,
+          button: str = "left", double: bool = False, hover: bool = False, scroll=None) -> dict:
+    """Click, hover or scroll at an image coordinate after rechecking the captured window and point."""
+    from .desktop import InputTargetError, StaleWindowError
+
+    context.observe("window.hover.verify" if hover else "window.click.verify")
+    found, changed = locate(context, window, frame_id, x, y)
+    if changed:
+        return changed
+    (screen_x, screen_y), bounds = found
+    try:
+        if scroll is not None:
+            window.scroll(screen_x, screen_y, scroll[0], horizontal=scroll[1])
+        elif hover:
+            window.dispatch_hover(screen_x, screen_y, expected_bounds=bounds)
+        else:
+            window.dispatch_click(screen_x, screen_y, expected_bounds=bounds, button=button, double=double)
+    except StaleWindowError as exc:
+        return {"state": "changed", "frame_id": frame_id, "reason": "window_closed",
+                "detail": str(exc), "details": exc.details}
+    except InputTargetError as exc:
+        return {"state": "changed", "frame_id": frame_id, "reason": "input_target_changed",
+                "detail": str(exc), "details": exc.details}
     return {"state": "sent", "frame_id": frame_id, "screen_point": [screen_x, screen_y]}

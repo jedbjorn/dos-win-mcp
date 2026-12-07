@@ -102,6 +102,11 @@ class _GuiThreadInfo(ctypes.Structure):
     ]
 
 
+class _CursorInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD), ("cursor", wintypes.HANDLE),
+                ("position", wintypes.POINT)]
+
+
 def _mouse(flags, data=0):
     return _Input(kind=0, mouse=_MouseInput(data=data, flags=flags))
 
@@ -150,6 +155,10 @@ class _Native:
             wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
         )
         self.show_window = function(user, "ShowWindowAsync", boolean, handle, ctypes.c_int)
+        self.cursor_info = function(user, "GetCursorInfo", boolean, ctypes.POINTER(_CursorInfo))
+        load_cursor = function(user, "LoadCursorW", handle, handle, ctypes.c_void_p)
+        # IDC_WAIT. Windows shows IDC_APPSTARTING for seconds after any process starts, a script worker included.
+        self.wait_cursor = load_cursor(None, 32514)
         self.cursor = function(user, "SetCursorPos", boolean, ctypes.c_int, ctypes.c_int)
         self.system_metric = function(user, "GetSystemMetrics", ctypes.c_int, ctypes.c_int)
         self.open_desktop = function(user, "OpenInputDesktop", handle, dword, boolean, dword)
@@ -209,7 +218,16 @@ class _Native:
     def request_foreground(self, window, deadline):
         if self.set_foreground(window.hwnd):
             return
-        foreground = self.gui.GetForegroundWindow()
+        self._share_foreground_input(window, deadline)
+        if _foreground(self) not in (0, None, window.hwnd) and time.monotonic() < deadline:
+            # Windows lifts its foreground lock for a process that has just sent input. A zero-pixel
+            # move reaches no application, and works where the foreground thread refuses to attach
+            # (a console, an elevated or a hidden window).
+            self.dispatch([_mouse(0x0001)])  # MOUSEEVENTF_MOVE
+            self.set_foreground(window.hwnd)
+
+    def _share_foreground_input(self, window, deadline):
+        foreground = _foreground(self)
         if not foreground or foreground == window.hwnd:
             return
         try:
@@ -236,7 +254,7 @@ class _Native:
                         return
                     attached.append(thread)
             window.validate()
-            if time.monotonic() < deadline and self.gui.GetForegroundWindow() == foreground:
+            if time.monotonic() < deadline and _foreground(self) == foreground:
                 self.set_foreground(window.hwnd)
         finally:
             for thread in reversed(attached):
@@ -257,6 +275,18 @@ class _Native:
         cloaked = wintypes.DWORD()
         self.dwm_attribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
         return not cloaked.value
+
+    def responsive(self, hwnd, budget_ms=150):
+        """Whether the window's thread answers a message within the budget."""
+        ignored = ctypes.c_size_t()
+        return bool(self.send_message(hwnd, 0, 0, 0, 3, budget_ms, ctypes.byref(ignored)))  # WM_NULL
+
+    def busy_pointer(self):
+        """Return where the pointer is while it shows a wait cursor, else None."""
+        info = _CursorInfo(size=ctypes.sizeof(_CursorInfo))
+        if self.cursor_info(ctypes.byref(info)) and info.flags & 1 and info.cursor == self.wait_cursor:
+            return info.position.x, info.position.y
+        return None
 
     def on_screen_bounds(self, hwnd):
         bounds = wintypes.RECT()
@@ -343,6 +373,60 @@ def _matches(value, expected):
     return value == expected
 
 
+_TOOLTIP_CLASSES = frozenset({"tooltips_class32"})
+
+
+def _foreground(native):
+    """Return the top-level window that holds the foreground.
+
+    UI Automation focus on a background application can leave one of its child controls
+    as the foreground window. The application is active all the same.
+    """
+    hwnd = native.gui.GetForegroundWindow()
+    return native.gui.GetAncestor(hwnd, 2) if hwnd else hwnd  # GA_ROOT
+
+
+def _popup_rows(host_hwnd, host_thread=None):
+    """Describe the open menus, drop-down lists and similar transient windows of a host window.
+
+    A popup shares the host's GUI thread, has no title bar and leaves the foreground with
+    the host. It is either owned by the host or an unowned tool window such as a combo box list.
+    """
+    native = _native()
+    if host_thread is None:
+        host = native.describe(host_hwnd) if host_hwnd else None
+        if host is None:
+            return []
+        host_thread = host["thread_id"]
+    foreground = _foreground(native)
+    rows = []
+    for hwnd in native.handles():
+        if hwnd in (host_hwnd, foreground) or not native.visible(hwnd):
+            continue
+        row = native.describe(hwnd)
+        if row is None or row["minimized"] or row["thread_id"] != host_thread:
+            continue
+        if row["class_name"] == "#32770" or row["class_name"] in _TOOLTIP_CLASSES:
+            continue
+        try:
+            style = native.gui.GetWindowLong(hwnd, -16)  # GWL_STYLE
+            extended = native.gui.GetWindowLong(hwnd, -20)  # GWL_EXSTYLE
+            bounds = native.on_screen_bounds(hwnd)
+        except native.error:
+            continue  # The candidate can close during enumeration.
+        if style & 0x00C00000 == 0x00C00000 or extended & 0x20:  # WS_CAPTION, WS_EX_TRANSPARENT
+            continue
+        owner, seen = row["owner_hwnd"], set()
+        while owner and owner != host_hwnd and owner not in seen:
+            seen.add(owner)
+            owner = native.related_window(owner, 4)  # GW_OWNER
+        if owner != host_hwnd and (row["owner_hwnd"] or not extended & 0x08000080):
+            continue  # Unowned popups are WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE.
+        if bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+            rows.append({**row, "bounds": list(bounds)})
+    return rows
+
+
 class Desktop:
     def __init__(self, context):
         self.context = context
@@ -410,7 +494,7 @@ class Desktop:
 
     def _focused_window(self):
         native = _native()
-        hwnd = native.gui.GetForegroundWindow()
+        hwnd = _foreground(native)
         row = native.describe(hwnd) if hwnd else None
         if row is None:
             return None
@@ -422,6 +506,27 @@ class Desktop:
 
         assert_interactive()
         return capture(self.context, **kwargs)
+
+    def observe(self, window=None, **options):
+        """List the windows, or look at one: a numbered screenshot and the list of its controls."""
+        from .interact import observe
+
+        assert_interactive()
+        return observe(self, window, **options)
+
+    def act(self, action, **options):
+        """Do one thing to a control, point or window seen in an observation, then look again."""
+        from .interact import act
+
+        assert_interactive()
+        return act(self, action, **options)
+
+    def wait(self, until="settled", **options):
+        """Wait for the screen to change, settle, or show a window or text, then look. Says if it happened."""
+        from .interact import wait
+
+        assert_interactive()
+        return wait(self, until, **options)
 
     def frame(self, frame_id, *, clean=False):
         from .vision import frame
@@ -458,7 +563,8 @@ _UIA_PROPERTIES = {
     "hwnd": "CurrentNativeWindowHandle",
     "pid": "CurrentProcessId",
 }
-_STATE_FIELDS = ("enabled", "visible", "focused", "focusable", "selected", "toggle_state")
+_STATE_FIELDS = ("enabled", "visible", "focused", "focusable", "selected", "toggle_state", "expand_state")
+_EXPAND_STATES = ("collapsed", "expanded", "partial", "leaf")
 _SELECTOR_FIELDS = ("name", "role", "automation_id", "class_name") + _STATE_FIELDS
 _FIELDS = frozenset(_DEFAULT_FIELDS + _SELECTOR_FIELDS + (
     "value", "patterns", "hwnd", "pid", "depth", "ancestry", "state",
@@ -498,7 +604,9 @@ class _UIAutomation:
         # Windows rejects timeout settings below its minimum with E_INVALIDARG.
         if remaining_ms < _UIA_MIN_TIMEOUT_MS:
             raise _ProviderDeadline
-        timeout_ms = min(_UIA_CALL_MS, remaining_ms)
+        # One call may use the whole of the caller's remaining budget. The first call into a slow
+        # provider such as Revit takes over two seconds. Round up to avoid resetting it per call.
+        timeout_ms = math.ceil(remaining_ms / 250) * 250
         if timeout_ms != self.timeout_ms:
             self.client.ConnectionTimeout = timeout_ms
             self.client.TransactionTimeout = timeout_ms
@@ -592,6 +700,9 @@ class _ControlReading:
         if field == "toggle_state":
             pattern = self.pattern("Toggle")
             return self.prop(pattern, "CurrentToggleState") if pattern else None
+        if field == "expand_state":
+            pattern = self.pattern("ExpandCollapse")
+            return _EXPAND_STATES[self.prop(pattern, "CurrentExpandCollapseState")] if pattern else None
         if field == "depth":
             return len(self.ancestors) + 1
         if field == "ancestry":
@@ -607,13 +718,17 @@ class _ControlReading:
         return all(_matches(self.read(key), value) for key, value in selectors.items())
 
     def identity(self):
-        return {
+        identity = {
             "path": [ancestor.child_index for ancestor in self.ancestors] + [self.child_index],
             "runtime_id": list(self.backend.call(self.deadline, self.element.GetRuntimeId) or ()),
             "role": self.read("role"),
             "automation_id": self.read("automation_id"),
             "class_name": self.read("class_name"),
         }
+        if not identity["runtime_id"]:
+            # Some providers (WinForms menus, for one) issue no runtime ID. Their name stands in.
+            identity["name"] = self.read("name")
+        return identity
 
 
 class QueryResult(list):
@@ -683,11 +798,24 @@ class Window:
         self.validate()
         return bounds
 
+    def _popups(self):
+        return _popup_rows(self.hwnd, self._identity["thread_id"])
+
+    def popups(self):
+        """List this window's open menus, drop-down lists and other transient popups."""
+        self.context.observe("window.popups")
+        self.validate()
+        return [self.desktop._record(row) for row in self._popups()]
+
+    def popup_snapshot(self):
+        return sorted([row["hwnd"], *row["bounds"]] for row in self._popups())
+
     def _dialog_rows(self):
         native = _native()
+        popups = {row["hwnd"] for row in self._popups()}
         rows = []
         for hwnd in native.handles():
-            if hwnd == self.hwnd or not native.visible(hwnd):
+            if hwnd == self.hwnd or hwnd in popups or not native.visible(hwnd):
                 continue
             owner = native.related_window(hwnd, 4)  # GW_OWNER
             seen = set()
@@ -704,6 +832,8 @@ class Window:
                     extended_style = native.gui.GetWindowLong(hwnd, -20)  # GWL_EXSTYLE
                 except native.error:
                     continue  # The candidate can close during enumeration.
+                if row["class_name"] in _TOOLTIP_CLASSES:
+                    continue
                 if (extended_style & 0x08000000) and row["class_name"] != "#32770":  # WS_EX_NOACTIVATE
                     continue  # Tooltips and other mouse-only owned popups.
                 rows.append(self.desktop._record(row))
@@ -719,6 +849,14 @@ class Window:
 
         assert_interactive()
         return capture(self.context, window=self, **kwargs)
+
+    def observe(self, **options):
+        """Look at this window: a numbered screenshot and the list of its controls."""
+        return self.desktop.observe(self, **options)
+
+    def wait(self, until="settled", **options):
+        """Wait for this window to change, settle, close, or show text, then look. Says if it happened."""
+        return self.desktop.wait(until, window=self, **options)
 
     def _root(self, backend, deadline):
         self.validate()
@@ -831,7 +969,7 @@ class Window:
                 ancestors.append(reading)
             else:
                 actual = reading.identity()
-                if actual["runtime_id"] and all(identity[key] == actual[key] for key in actual):
+                if all(identity.get(key) == value for key, value in actual.items()):
                     return Element(self, ref, child)
         except _ProviderDeadline as error:
             raise UIAError("The provider timed out while locating the control.", element_ref=ref) from error
@@ -888,7 +1026,7 @@ class Window:
             candidates = [row for row in self._dialog_rows() if title is None or _matches(row["title"], title)]
             if not candidates:
                 return False, None
-            foreground = _native().gui.GetForegroundWindow()
+            foreground = _foreground(_native())
             active = next((row for row in candidates if row["hwnd"] == foreground), None)
             if active is not None:
                 row = active
@@ -902,10 +1040,18 @@ class Window:
 
         return self._wait("owned_dialog", timeout_ms, poll_ms, check)
 
+    def wait_for_popup(self, *, present=True, timeout_ms=3000, poll_ms=100):
+        def check(_):
+            self.validate()
+            rows = self._popups()
+            return bool(rows) == bool(present), [self.desktop._record(row) for row in rows]
+
+        return self._wait("popup", timeout_ms, poll_ms, check)
+
     def wait_for_focus(self, *, focused=True, timeout_ms=3000, poll_ms=100, **selectors):
         def check(deadline):
             self.validate()
-            active = _native().gui.GetForegroundWindow() == self.hwnd
+            active = _foreground(_native()) == self.hwnd
             if selectors and active:
                 element = self._wait_find(deadline, selectors)
                 active = element is not None and element._read("focused", deadline)
@@ -929,9 +1075,13 @@ class Window:
         assert_interactive()
         row = self.validate()
         native = _native()
-        foreground = native.gui.GetForegroundWindow()
+        foreground = _foreground(native)
+        # An open menu or drop-down list takes pointer input while its host keeps the foreground.
+        family = {foreground}
+        if foreground and (foreground != self.hwnd or x is not None or y is not None):
+            family.update(popup["hwnd"] for popup in _popup_rows(foreground))
         if (
-            foreground != self.hwnd or not row["visible"] or row["minimized"]
+            self.hwnd not in family or not row["visible"] or row["minimized"]
             or not native.gui.IsWindowEnabled(self.hwnd)
         ):
             raise InputTargetError(
@@ -941,12 +1091,14 @@ class Window:
         if x is None and y is None:
             return
         x, y = _point(x, y)
+        targets = family if foreground == self.hwnd else {self.hwnd}
         focus = native.gui_focus()
-        if focus and focus.capture and native.gui.GetAncestor(focus.capture, 2) != self.hwnd:
+        if focus and focus.capture and native.gui.GetAncestor(focus.capture, 2) not in family:
             raise InputTargetError("A different window owns mouse capture.", window_ref=self.ref,
                                    capture_hwnd=focus.capture)
         hit = native.gui.WindowFromPoint((x, y))
-        if not hit or native.gui.GetAncestor(hit, 2) != self.hwnd:  # GA_ROOT
+        root = native.gui.GetAncestor(hit, 2) if hit else None  # GA_ROOT
+        if root not in targets:
             raise InputTargetError(
                 "The intended point belongs to a different window or is outside the target.",
                 window_ref=self.ref, point=[x, y], hit_hwnd=hit,
@@ -954,7 +1106,7 @@ class Window:
         # WindowFromPoint can skip disabled windows. Check the visible windows
         # above the target as well, so those overlays cannot receive a stale click.
         for hwnd in native.z_order():
-            if hwnd == self.hwnd:
+            if hwnd == root:
                 break
             if native.visible(hwnd) and not native.gui.IsIconic(hwnd):
                 left, top, right, bottom = native.on_screen_bounds(hwnd)
@@ -964,7 +1116,7 @@ class Window:
                         window_ref=self.ref, point=[x, y], hit_hwnd=hwnd,
                     )
         self.validate()
-        if native.gui.GetForegroundWindow() != self.hwnd:
+        if _foreground(native) != foreground:
             raise InputTargetError("Foreground focus changed during hit testing.", window_ref=self.ref)
 
     def focus(self, *, timeout_ms=1000):
@@ -979,16 +1131,20 @@ class Window:
             if row["minimized"]:
                 native.show_window(self.hwnd, 9)  # SW_RESTORE
             native.request_foreground(self, deadline)
-        while native.gui.GetForegroundWindow() != self.hwnd or native.gui.IsIconic(self.hwnd):
+        while _foreground(native) != self.hwnd or native.gui.IsIconic(self.hwnd):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise InputTargetError(
                     "Windows did not activate the bound window.", window_ref=self.ref,
-                    foreground_hwnd=native.gui.GetForegroundWindow(),
+                    foreground_hwnd=_foreground(native),
                 )
             time.sleep(min(remaining, 0.02))
         self.verify_input_target()
         return self.validate()
+
+    def _expect_bounds(self, expected_bounds):
+        if expected_bounds is not None and tuple(expected_bounds) != self.bounds():
+            raise InputTargetError("The target changed bounds before dispatch.", window_ref=self.ref)
 
     def _pointer(self, x, y):
         x, y = _point(x, y)
@@ -997,23 +1153,41 @@ class Window:
             raise InputTargetError("Windows did not move the cursor to the intended point.", point=[x, y])
         self.verify_input_target(x, y)
 
-    def dispatch_click(self, x, y, *, expected_bounds=None):
+    def dispatch_click(self, x, y, *, expected_bounds=None, button="left", double=False):
+        if button not in _BUTTONS:
+            raise ValueError(f"button must be one of {', '.join(_BUTTONS)}.")
         self.context.observe("window.click.verify")
         self._pointer(x, y)
-        if expected_bounds is not None and tuple(expected_bounds) != self.bounds():
-            raise InputTargetError("The target changed bounds before dispatch.", window_ref=self.ref)
+        self._expect_bounds(expected_bounds)
         if _native().gui.GetCursorPos() != (x, y):
             raise InputTargetError("The pointer moved before dispatch.", point=[x, y])
         self.context.observe("window.click", effect=True)
-        _native().dispatch([_mouse(0x0002), _mouse(0x0004)])  # left button down/up
+        down, up = _BUTTONS[button]
+        _native().dispatch([_mouse(down), _mouse(up)] * (2 if double else 1))
         return {"status": "dispatched", "screen": [x, y]}
 
-    def click(self, x, y, *, frame_id=None):
+    def dispatch_hover(self, x, y, *, expected_bounds=None):
+        self.context.observe("window.hover.verify")
+        x, y = _point(x, y)
+        self.verify_input_target(x, y)
+        self._expect_bounds(expected_bounds)
+        self.context.observe("window.hover", effect=True)
+        self._pointer(x, y)
+        return {"status": "dispatched", "screen": [x, y]}
+
+    def click(self, x, y, *, button="left", double=False, frame_id=None):
         if frame_id is not None:
             from .vision import click
 
-            return click(self.context, self, frame_id, x, y)
-        return self.dispatch_click(x, y)
+            return click(self.context, self, frame_id, x, y, button=button, double=double)
+        return self.dispatch_click(x, y, button=button, double=double)
+
+    def hover(self, x, y, *, frame_id=None):
+        if frame_id is not None:
+            from .vision import click
+
+            return click(self.context, self, frame_id, x, y, hover=True)
+        return self.dispatch_hover(x, y)
 
     def scroll(self, x, y, delta, *, horizontal=False):
         if isinstance(delta, bool) or not isinstance(delta, int) or not -(2**31) <= delta < 2**31:
@@ -1067,6 +1241,7 @@ def _point(x, y):
     return x, y
 
 
+_BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}
 _MODIFIERS = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "win": 0x5B}
 _KEYS = {
     "backspace": 0x08, "tab": 0x09, "enter": 0x0D, "escape": 0x1B, "esc": 0x1B, "space": 0x20,
@@ -1157,6 +1332,30 @@ class Element:
 
     def set_value(self, value, *, timeout_ms=_UIA_CALL_MS):
         return self._perform("set_value", ("Value", "RangeValue"), "SetValue", (value,), timeout_ms=timeout_ms)
+
+    def expand(self, *, timeout_ms=_UIA_CALL_MS):
+        return self._perform("expand", ("ExpandCollapse",), "Expand", timeout_ms=timeout_ms)
+
+    def collapse(self, *, timeout_ms=_UIA_CALL_MS):
+        return self._perform("collapse", ("ExpandCollapse",), "Collapse", timeout_ms=timeout_ms)
+
+    def _center(self, timeout_ms):
+        self.window.context.observe("element.read.bounds")
+        try:
+            left, top, right, bottom = self._read("bounds", _deadline(timeout_ms))
+        except _ProviderDeadline as error:
+            raise UIAError("The control read exceeded the provider deadline.", element_ref=self.ref) from error
+        if right <= left or bottom <= top:
+            raise InputTargetError("The control has no on-screen area.", element_ref=self.ref)
+        return (left + right) // 2, (top + bottom) // 2
+
+    def click(self, *, button="left", double=False, timeout_ms=_UIA_CALL_MS):
+        """Click the centre of the control with verified pointer input."""
+        return {**self.window.dispatch_click(*self._center(timeout_ms), button=button, double=double),
+                "element_ref": self.ref}
+
+    def hover(self, *, timeout_ms=_UIA_CALL_MS):
+        return {**self.window.dispatch_hover(*self._center(timeout_ms)), "element_ref": self.ref}
 
     def focus(self, *, timeout_ms=_UIA_CALL_MS):
         deadline = _deadline(timeout_ms)
