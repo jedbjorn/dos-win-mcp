@@ -61,3 +61,20 @@ On December 7, 2026, the `observe`, `act` and `wait` tools passed 36 of 36 fixtu
 - [Watch the 5.7-second fixture dialog recording](docs/evidence/fixture-dialog.mp4)
 - [Read the original MVP specification](docs/mvp-specification.md)
 
+## Comparison with other desktop agents
+
+On December 7, 2026, we gave nine Windows tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's built-in computer use on a Windows 11 laptop. The MCP servers were each driven by headless Claude Code with only that server's tools, Sonnet 5.5 at high effort, and the same prompt. Every result was checked from the machine's state.
+
+| Contender | Passed | Total time | Tool calls | Cost |
+| --- | ---: | ---: | ---: | ---: |
+| dos-win-mcp | 9/9 | 239 s | 80 | $1.00 |
+| Windows-MCP | 9/9 | 239 s | 141 | $0.91 |
+| Terminator | 9/9 | 715 s | 164 | $2.20 |
+| Claude Desktop | 7/9 | 317 s | 66 | ~$2.61 |
+
+dos-win-mcp and Windows-MCP tied on total time. dos-win-mcp used 43% fewer tool calls and cost about 10% more. On the Edge task, which hunts through settings pages, Windows-MCP was faster and cheaper, because each dos-win-mcp reply carries a fresh screenshot. Terminator passed every task but took three times as long. Both Claude Desktop failures came from its own access limits: Edge is granted view-only and File Explorer left-click only. Its cost is worked out from token counts, since it ran on a subscription.
+
+This was a pilot with one run per cell, so differences of a few seconds are noise. Four tasks use this project's own fixture, which dos-win-mcp was developed against. Five tasks were rerun for all contenders after a harness fault that started the task windows elevated. Claude Desktop was told the fixture's program name, which the others did not need. Windows-MCP ran with `--no-control`.
+
+- [Read the full results, notes and recordings](docs/evidence/showdown-pilot-1/README.md)
+- [Run the benchmark](docs/benchmark.md)

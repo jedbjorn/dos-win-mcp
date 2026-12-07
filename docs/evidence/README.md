@@ -79,6 +79,10 @@ Revit started behind three real add-in failure dialogs. One `act` call each (abo
 
 With a project open, Revit's UI Automation tree took 33 to 42 seconds to read in full (736 elements, in one cached request), so a control listing of that window is impractical. `observe` returns the 1920 × 1040 screenshot alone in 0.5 seconds with the scan skipped, or with the controls reached in four seconds. A click by pixel on the Wall drop-down arrow opened the ribbon popup, which was detected and numbered in 3.6 seconds, including disabled items. A hover over a numbered item showed Revit's tooltip, which was correctly left out of the popups. Keys and pixel clicks on that window took 0.7 to 1.0 seconds. Revit closed afterward with no project saved.
 
+## Comparison with other desktop agents
+
+On December 7, 2026, a separate benchmark gave nine tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's computer use on a Windows 11 laptop, not W10C. dos-win-mcp and Windows-MCP each passed 9/9 in 239 s, Terminator 9/9 in 715 s and Claude Desktop 7/9 in 317 s. One run per cell, so small differences are noise. [Read the report, notes, result data, recordings and transcripts](showdown-pilot-1/README.md). The folder lists what was left out for privacy. [Run the benchmark](../benchmark.md).
+
 ## Reproduce the paired table read
 
 To reproduce, start both servers in the same interactive session with the fixture visible. The measured baseline used Python 3.14.10 and `windows-mcp==0.9.1`, with anonymized telemetry disabled. Start it with `python -m windows_mcp serve --transport streamable-http --host 127.0.0.1 --port 8770 --no-control --stateless-http`. Forward the candidate and baseline ports over SSH, then run the comparator from the development host using the guest path of the baseline interpreter.

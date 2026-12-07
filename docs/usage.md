@@ -84,7 +84,7 @@ With the SSH tunnel active, use the absolute Windows log path printed by the fix
 python scripts/trial.py --log-path 'C:\path\printed-by-fixture\dos-win-fixture.jsonl' --output ./trial-results --repeats 3
 ```
 
-The trial saves tool transcripts, PNGs, elapsed times, and independently logged fixture events. Restart the fixture before each trial. With the fixture open, `python scripts/recording_smoke.py fixture.mp4` records a dialog across two MCP connections, downloads the MP4 to a new file, and compares its SHA-256 with the guest file. [See the recorded fixture results and paired benchmark](evidence/README.md).
+The trial saves tool transcripts, PNGs, elapsed times, and independently logged fixture events. Restart the fixture before each trial. With the fixture open, `python scripts/recording_smoke.py fixture.mp4` records a dialog across two MCP connections, downloads the MP4 to a new file, and compares its SHA-256 with the guest file. [See the recorded fixture results and paired benchmark](evidence/README.md). To compare dos-win-mcp with other desktop agents on Windows tasks, [run the benchmark](benchmark.md).
 
 For the portable regression suite, install the checkout with its `test` extra and run pytest from the repository root.
 

@@ -1,0 +1,24 @@
+**How to read this.** This is a pilot: one run per cell, so a difference of a few seconds between two contenders on one task is noise. Totals and large gaps are the signal.
+
+**Same conditions for the three MCP servers.** Each was driven by a headless Claude Code run that could use only that server's tools, with the same model, effort, system prompt and task text. The order the contenders ran in rotated from task to task. Every result was checked from independent facts (the fixture's own event log, file contents, folder listings, Edge's saved settings, the test portal's request log), never from what the agent said it did.
+
+**Claude Desktop ran differently, by necessity.**
+- It was operated as a user would: a new session per task in the MCP Testing environment, Sonnet 5.5 at High, permissions Auto. It takes no system prompt, so the same rules were typed as part of the message, with one added line telling it to use computer use.
+- Its computer use has to be granted an application by name before it can see the screen. For the four fixture tasks the message therefore names the program (`DosWinMcpTrial.exe`); the other contenders got no such line and did not need it. Without it ([`superseded/desktop-no-hint/results.jsonl`](superseded/desktop-no-hint/results.jsonl)), it guessed at terminals, Python and File Explorer to get a first screenshot: the table-reading task took 88 s and 23 calls instead of 8 s and 3, the drop-down task 273 s instead of 26 s, and the other two failed. One of those never identified the program; in the other it did, but the harness did not answer that access request before the approval card closed, so that failure is partly the harness's.
+- Access requests were answered by the harness within about two seconds, approving only the task's own application. Its times include that wait.
+- Its cost is worked out from the token counts in the session transcript the app saves, at the per-token rates the headless runs were billed at. The Claude Desktop runs were on a subscription and were not billed this way.
+- Its session carries a far larger standing prompt than the headless runs (50,000 to 60,000 tokens written to the cache on every run, against 2,500 to 22,000 for the headless runs on every task but the Edge one), which is most of its token count on short tasks.
+
+**Product limits that decided Claude Desktop results.** These are how its computer use is designed, not harness faults:
+- Microsoft Edge is granted view-only. It could see and describe the faults on the portal but could not open Settings, so `edge_portal_fix` failed.
+- File Explorer is granted left-click only. It could not type the new names, so `explorer_rename` failed.
+
+**A harness fault found and fixed between rounds.** In the first round the harness started the fixture and Notepad from an elevated process, so those windows were elevated. Claude Desktop runs at normal privilege and Windows does not let it click or type in an elevated window; the MCP servers run elevated and were unaffected. The fixture was also hosted by PowerShell, which Claude Desktop restricts to left-clicks as a terminal. For the second round the harness starts task applications at normal privilege and the fixture is a program of its own. All four contenders reran the five affected tasks (the four fixture tasks and `notepad_replace`) under the new conditions, and those runs are the ones reported. The first-round runs are in [`superseded/results-round1.jsonl`](superseded/results-round1.jsonl).
+
+**Other things to know.**
+- The fixture is this project's own test window, so dos-win-mcp was developed against it. The Windows-app and browser tasks were not used during development.
+- Windows-MCP was started with `--no-control`, which turns off its human-takeover gate. With the gate on, an unattended machine waits out a consent countdown.
+- Terminator replaced MCPControl, which was the first choice but is archived.
+- Rule flags: every script and shell command an agent ran in the reported runs was read. All of them drove the user interface or started an application; none read or changed a file, a setting or system information directly. Starting an application by any means was allowed, and it mattered once: on `settings_about`, dos-win-mcp and Terminator opened Settings straight at the About page (`ms-settings:about`), while Windows-MCP and Claude Desktop navigated there by hand.
+- On `edge_portal_fix`, dos-win-mcp needed the fewest calls of the three servers (32, against 58 and 50) but was not the cheapest or fastest: each of its replies carries a fresh observation with an image, which adds up over a long hunt through settings pages.
+- `edge_portal_fix` ran in Edge on a profile folder of its own. The harness checks that no Edge process on any other profile is running at the end of a run; none was.
