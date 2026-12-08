@@ -1,36 +1,41 @@
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
-import subprocess
-import sys
 from unittest.mock import patch
 
 import pytest
 
-from dos_win_mcp import server
+from dos_win_mcp import server, service
 
 
 def test_attach_reuses_a_listening_windows_service():
-    with patch.object(server.sys, "platform", "win32"), patch.object(server.socket, "create_connection") as connect, patch.object(server.subprocess, "run") as launch:
+    with patch.object(server.sys, "platform", "win32"), patch.object(server.socket, "create_connection") as connect, patch.object(service.Service, "for_windows") as launch:
         server._ensure_desktop_service(8765)
 
     connect.assert_called_once_with(("127.0.0.1", 8765), timeout=1)
     launch.assert_not_called()
 
 
-def test_attach_launches_the_packaged_script_on_a_closed_windows_port():
-    with patch.object(server.sys, "platform", "win32"), patch.object(server.socket, "create_connection", side_effect=ConnectionRefusedError), patch.object(server.subprocess, "run") as launch:
+def test_attach_starts_the_service_through_the_service_command_on_a_closed_windows_port():
+    with patch.object(server.sys, "platform", "win32"), patch.object(server.socket, "create_connection", side_effect=ConnectionRefusedError), patch.object(service.Service, "for_windows") as launch:
+        launch.return_value.start.return_value = {"task": "dos-win-mcp-S-1-9876", "log": "desktop-9876.log"}
         server._ensure_desktop_service(9876)
 
-    command = launch.call_args.args[0]
-    assert Path(command[0]).name == "powershell.exe"
-    assert command[3:5] == ["-ExecutionPolicy", "RemoteSigned"]
-    assert command[5] == "-File"
-    assert Path(command[6]).read_text().startswith("param(")
-    assert command[7:] == ["-Python", sys.executable, "-Port", "9876"]
-    assert launch.call_args.kwargs["stdin"] == subprocess.DEVNULL
-    assert launch.call_args.kwargs["stdout"] is sys.stderr
-    assert launch.call_args.kwargs["stderr"] == subprocess.STDOUT
+    launch.assert_called_once_with(9876)
+    launch.return_value.start.assert_called_once_with(timeout=server.ATTACH_START_SECONDS)
+
+
+def test_attach_reports_a_service_that_does_not_start():
+    with patch.object(server.sys, "platform", "win32"), patch.object(server.socket, "create_connection", side_effect=ConnectionRefusedError), patch.object(service.Service, "for_windows") as launch:
+        launch.return_value.start.side_effect = service.ServiceError("start_failed", "The service exited.")
+        with pytest.raises(RuntimeError, match="The service exited"):
+            server._ensure_desktop_service(9876)
+
+
+def test_the_packaged_launcher_script_goes_through_the_service_command():
+    script = (Path(server.__file__).parent / "start-desktop.ps1").read_text()
+    assert script.startswith("param(")
+    assert "-m dos_win_mcp service start --port $Port" in script
 
 
 class FakeRuntime:

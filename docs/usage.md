@@ -4,9 +4,41 @@
 
 Use a Windows development VM with OpenSSH access and an active, unlocked desktop. Sign in to the desktop with the same account that SSH uses. The [quick start](../README.md#quick-start) installs the package in a guest Python 3.12 virtual environment and defines the stdio connection. Set up noninteractive SSH authentication from the development host before connecting the MCP client.
 
-In `attach` mode, SSH bridges MCP stdio to the guest loopback service. When needed, the launcher creates and starts the interactive scheduled task `dos-win-mcp-<Windows user SID>-<port>`. Subsequent connections reuse the service. Check SSH stderr and `%LOCALAPPDATA%\dos-win-mcp\desktop-8765.log` for startup diagnostics. If a call returns `unavailable`, confirm that the guest desktop session is active and unlocked.
+In `attach` mode, SSH bridges MCP stdio to the guest loopback service. When nothing listens on the port, `attach` starts the service the same way as `dos-win-mcp service start`: it creates the interactive scheduled task `dos-win-mcp-<Windows user SID>-<port>` if there is none, starts it, and waits up to 90 seconds for the service to answer. Subsequent connections reuse the service. Check SSH stderr and `%LOCALAPPDATA%\dos-win-mcp\desktop-8765.log` for startup diagnostics. If a call returns `unavailable`, confirm that the guest desktop session is active and unlocked.
 
-The default deployment is a single-user development VM. Any process or SSH client that can reach the guest loopback endpoint can run Python with the service user’s Windows permissions, including reading and writing guest files, using native APIs, and starting subprocesses.
+`attach` passes the name and version of the app that connected to it on to the service, so the service's [control interface](control.md) shows that app, such as `claude-ai`, rather than the relay.
+
+## Run the service
+
+`dos-win-mcp service` starts, stops and inspects the service on the guest. Run it as the user who is signed in to the desktop. `python -m dos_win_mcp` is the same command as `dos-win-mcp`.
+
+```powershell
+dos-win-mcp service status
+dos-win-mcp service start
+dos-win-mcp service stop
+dos-win-mcp service restart
+dos-win-mcp service autostart on
+```
+
+Each command takes `--port` for a service on a port other than 8765. `start` and `restart` take `--timeout`, in seconds, for how long to wait for the service to answer (default 60). A first start after installing can take longer than later ones.
+
+To start the service whenever you sign in, run `dos-win-mcp service autostart on`. It adds a logon trigger for your account to the task, and creates the task if there is none. `autostart off` removes it, and `autostart status` reports it. Version 0.2.0 registered the task without a trigger, so its service did not come back after a reboot; `autostart on` fixes such a task in place.
+
+`start` reuses a task that already runs this installation, whatever its run level, and leaves its triggers alone. A task created from an elevated prompt, as an SSH session of an administrator is, runs the service with administrator rights. A command run without elevation can start and stop that service, but cannot change its task, and `autostart` then fails with `needs_admin`. Run it once from an elevated prompt. If the task points at another installation's Python and cannot be changed, `start` starts it as it is and says so in `detail`.
+
+With `--json`, a command prints exactly one JSON object and nothing else, and exits with 0 on success and 1 on failure. For example, `service status --json` prints:
+
+```json
+{"ok": true, "state": "running", "port": 8765, "pid": 1234, "version": "0.3.0", "autostart": true,
+ "elevated": false, "task": "dos-win-mcp-S-1-5-…-8765", "log": "C:\\…\\desktop-8765.log",
+ "install_mode": null, "paused": false}
+```
+
+`state` is `running`, `starting` (the task runs but the service does not answer yet) or `stopped`. `version`, `pid` and `paused` come from the running service; a service older than 0.3.0 reports no version, and `detail` says so. Until the service answers, `elevated` says whether the task asks for administrator rights. `install_mode` is the mode recorded by the installer, or `null` for a pip install. `autostart on|off|status` prints `{"ok": true, "autostart": true, "task": "…", "changed": false}`. A failure prints `{"ok": false, "error": "<code>", "message": "<sentence>"}`; the codes are `not_windows`, `port_in_use`, `start_failed`, `start_timeout`, `still_running`, `needs_admin`, `task_failed`, `stop_failed`, `busy`, `usage` and `internal`.
+
+`dos-win-mcp clients` connects local agent apps such as Claude Desktop to dos-win-mcp. Run `dos-win-mcp clients --help` for its commands.
+
+The default deployment is a single-user development VM. Any process or SSH client that can reach the guest loopback endpoint can run Python with the service user’s Windows permissions, including reading and writing guest files, using native APIs, and starting subprocesses. The [control interface](control.md) on the same port additionally needs a token that only the service user can read.
 
 For the repository's Python scripts, install the checkout in a Python environment on the development host. From the host checkout with that environment active, run
 
