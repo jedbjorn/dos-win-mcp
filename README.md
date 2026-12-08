@@ -34,6 +34,16 @@ Call `observe` with no arguments for the open windows, then `observe` with a win
 {"action": "click", "frame_id": "<frame_id from observe>", "mark": 14}
 ```
 
+When you already know the next inputs, send them in one call as `steps` in place of `action`. One observation follows the last step.
+
+```json
+{"frame_id": "<frame_id from observe>", "steps": [
+  {"action": "set_text", "mark": 4, "text": "draft"},
+  {"action": "set_text", "mark": 5, "text": "final"},
+  {"action": "click", "mark": 9}
+]}
+```
+
 When a step takes time, add `"until": "settled"` to the `act` call, or call `wait` afterward. The reply reports whether the screen changed and settled within the limit.
 
 ```json
@@ -57,6 +67,8 @@ On the Windows 10 development VM, the median verified fixture table read was **7
 The release also passed all 30 fixture runs at 100% and 150% display scaling. In three Revit 2026.4 runs, it inspected the Project Units dialog, canceled it, and verified focus returned to the original project window. [See timings, method, and verification results](docs/evidence/README.md).
 
 On December 7, 2026, the `observe`, `act` and `wait` tools passed 36 of 36 fixture runs at each of 100% and 150% scaling. A single call that waits for nothing took 352 to 1,572 ms.
+
+On December 8, 2026, with the changes in version 0.2.0, the tools passed the same 36 fixture runs at 100% scaling. 150% was not rerun. A single call that waits for nothing took 128 to 719 ms, with a median of 534 ms. The next script worker is now started and loaded before the call arrives, a window's controls are read one level per UI Automation call, and `attach` keeps one session open to the desktop service.
 
 - [Watch the 5.7-second fixture dialog recording](docs/evidence/fixture-dialog.mp4)
 - [Read the original MVP specification](docs/mvp-specification.md)

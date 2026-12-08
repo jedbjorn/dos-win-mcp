@@ -1,4 +1,8 @@
-"""Fresh script interpreter. Each observation is committed before returning to the script."""
+"""Fresh script interpreter. Each observation is committed before returning to the script.
+
+A worker runs one script and exits. Started with `-` in place of a run id it first loads everything a
+run needs and then waits for the id on standard input, so that the run does not wait for the loading.
+"""
 import json
 import sys
 import time
@@ -66,5 +70,42 @@ def main(path, run_id, check_desktop):
         ctx.close()
 
 
+def _arrived(stream):
+    """Whether a run id is already waiting on the pipe."""
+    import ctypes
+    import msvcrt
+
+    waiting = ctypes.c_ulong()
+    try:
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(stream.fileno()))
+        return bool(ctypes.windll.kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(waiting), None)
+                    and waiting.value)
+    except (OSError, ValueError):
+        return False
+
+
+def standby(path, check_desktop):
+    """Load what a run needs, then run the one whose id arrives on standard input."""
+    from . import interact, vision  # noqa: F401
+
+    # A windowless interpreter can lack sys.stdin while still holding the pipe.
+    stream = sys.stdin.buffer if sys.stdin else open(0, "rb", closefd=False)
+    # UI Automation takes longest to load. A run that is already waiting loads it only if it needs it.
+    if sys.platform == "win32" and not _arrived(stream):
+        try:
+            from .desktop import _native, _uia
+
+            _native()
+            _uia()
+        except Exception:
+            pass  # The run reports what is wrong when it needs the desktop.
+    run_id = stream.readline().decode("ascii", "replace").strip()
+    if run_id:  # Nothing arrives when the service exits first.
+        main(path, run_id, check_desktop)
+
+
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    if sys.argv[2] == "-":
+        standby(sys.argv[1], sys.argv[3])
+    else:
+        main(*sys.argv[1:])

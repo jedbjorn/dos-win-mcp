@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import io
 import re
@@ -28,6 +29,9 @@ _POINTER = {
     "click": {}, "double_click": {"double": True},
     "right_click": {"button": "right"}, "middle_click": {"button": "middle"},
 }
+_STEP = ("action", "mark", "x", "y", "text", "keys", "amount", "horizontal", "until")
+_MAX_STEPS = 30
+_NEEDS_MARK = frozenset({"set_text", "select", "toggle", "expand", "collapse", "invoke"})
 _ROLES = frozenset({
     "Button", "CheckBox", "ComboBox", "DataItem", "Document", "Edit", "Hyperlink", "ListItem", "MenuItem",
     "RadioButton", "Slider", "Spinner", "SplitButton", "TabItem", "TreeItem",
@@ -284,11 +288,11 @@ def _alive(window):
         return False
 
 
-def _settle(settle_ms):
+def _settle(settle_ms, pause=0.1, poll=0.08):
     """Wait until the foreground window and its popups stop changing."""
     native = _native()
     end = time.monotonic() + settle_ms / 1000
-    time.sleep(min(0.1, settle_ms / 1000))
+    time.sleep(min(pause, settle_ms / 1000))
     last = None
     while True:
         foreground = _foreground(native)
@@ -296,7 +300,7 @@ def _settle(settle_ms):
         if state == last or time.monotonic() >= end:
             return
         last = state
-        time.sleep(0.08)
+        time.sleep(poll)
 
 
 def _now():
@@ -394,7 +398,7 @@ class _Watch:
             return "busy_cursor"
         return None
 
-    def until(self, happened, timeout_ms, quiet_ms, interrupted=None, poll_ms=150):
+    def until(self, happened, timeout_ms, quiet_ms, interrupted=None, poll_ms=100):
         """Poll until `happened()` has been true and the screen has then been quiet for `quiet_ms`.
 
         Returns the wait report: whether the condition was met, how long it took, whether anything
@@ -412,7 +416,9 @@ class _Watch:
             cut = not seen and quiet and interrupted is not None and bool(interrupted())
             if met or cut or now >= deadline:
                 break
-            time.sleep(min(poll_ms, max(10, deadline - now)) / 1000)
+            # Look again at the moment the screen will have been quiet for long enough, if that is sooner.
+            due = self.active + quiet_ms - now
+            time.sleep(max(10, min(poll_ms, deadline - now, due if due > 0 else poll_ms)) / 1000)
             self.poll()
         report = {"met": met, "ms": now - self.start, "changed": self.changed}
         if not met:
@@ -455,7 +461,7 @@ def _shows(app, text):
 
 
 def wait(desktop, until="settled", *, frame_id=None, window=None, title=None, text=None, region=None,
-         timeout_ms=30000, quiet_ms=600, after="full") -> Observation:
+         timeout_ms=30000, quiet_ms=400, after="full") -> Observation:
     """Wait for something to happen on screen, then look. The reply says whether it happened.
 
     Every condition also waits for the screen to go quiet: no pixel or popup change, a responsive
@@ -545,163 +551,222 @@ def wait(desktop, until="settled", *, frame_id=None, window=None, title=None, te
     return _look_again(desktop, app, before, frame_id, note, result, after)
 
 
-def act(desktop, action, *, frame_id=None, mark=None, x=None, y=None, window=None, text=None, keys=None,
-        amount=None, horizontal=False, after="full", settle_ms=600, until=None, wait_ms=30000,
-        quiet_ms=600) -> Observation:
-    """Do one thing to a marked control, a frame point or a window, then look again.
+def _step(step, frame_id):
+    """Check one step of an act call before anything is sent, and fill in what it leaves out."""
+    if not isinstance(step, Mapping):
+        raise ValueError("A step is an object with an action and its target.")
+    if unknown := sorted(set(step).difference(_STEP)):
+        raise ValueError(f"A step takes {', '.join(_STEP)}, not {', '.join(unknown)}.")
+    step = {key: step.get(key) for key in _STEP}
+    action, mark, pointed = step["action"], step["mark"], step["x"] is not None
+    if action not in ACTIONS:
+        raise ValueError(f"action must be one of {', '.join(ACTIONS)}.")
+    if step["until"] not in (None, "settled", "changed"):
+        raise ValueError("until must be settled or changed. Use wait for the other conditions.")
+    if (step["x"] is None) != (step["y"] is None):
+        raise ValueError("Pass both x and y, as pixels of the frame image.")
+    if (mark is not None or pointed) and frame_id is None:
+        raise ValueError("A mark or a point needs the frame_id it was seen in.")
+    if mark is not None and pointed:
+        raise ValueError("Pass a mark or a point.")
+    if (action in _POINTER or action in ("hover", "scroll")) and mark is None and not pointed:
+        raise ValueError(f"{action} needs a mark or a point.")
+    if action in _NEEDS_MARK and mark is None:
+        raise ValueError(f"{action} needs a mark.")
+    if action in ("set_text", "type") and step["text"] is None:
+        raise ValueError(f"{action} needs text.")
+    if action == "key" and step["keys"] is None:
+        raise ValueError("key needs keys, such as [\"Ctrl+S\"].")
+    if action == "scroll" and step["amount"] is None:
+        raise ValueError("scroll needs amount, in wheel notches. Negative scrolls down or right.")
+    step["horizontal"] = bool(step["horizontal"])
+    return step
 
-    `until` ("settled" or "changed") waits up to `wait_ms` for the action's effect before looking.
+
+def act(desktop, action=None, *, steps=None, frame_id=None, mark=None, x=None, y=None, window=None, text=None,
+        keys=None, amount=None, horizontal=False, after="full", settle_ms=600, until=None, wait_ms=30000,
+        quiet_ms=400) -> Observation:
+    """Do one thing, or several `steps` in order, to marked controls, frame points or a window, then look again.
+
+    `until` ("settled" or "changed") waits up to `wait_ms` for the effect of the action, or of the last
+    step, before looking. A step may carry an `until` of its own. A step that cannot be sent, or whose
+    `until` is not met, ends the call, and the steps after it are not sent. Key and type steps without
+    a target follow the application's own windows: after a step opens its dialog, they go to the dialog.
     """
     context = desktop.context
     context.observe("desktop.act")
-    if action not in ACTIONS:
-        raise ValueError(f"action must be one of {', '.join(ACTIONS)}.")
     if after not in AFTER:
         raise ValueError(f"after must be one of {', '.join(AFTER)}.")
     if until not in (None, "settled", "changed"):
         raise ValueError("until must be settled or changed. Use wait for the other conditions.")
     _limits(wait_ms, quiet_ms)
-    if (x is None) != (y is None):
-        raise ValueError("Pass both x and y, as pixels of the frame image.")
-    if (mark is not None or x is not None) and frame_id is None:
-        raise ValueError("A mark or a point needs the frame_id it was seen in.")
-    if mark is not None and x is not None:
-        raise ValueError("Pass a mark or a point.")
+    batch = steps is not None
+    if batch:
+        if action is not None or any(value is not None for value in (mark, x, y, text, keys, amount)):
+            raise ValueError("Pass steps, or one action with its target.")
+        if isinstance(steps, (str, Mapping)) or not 1 <= len(steps) <= _MAX_STEPS:
+            raise ValueError(f"steps is a list of 1 to {_MAX_STEPS} steps.")
+        plan = [_step(step, frame_id) for step in steps]
+    else:
+        plan = [_step({"action": action, "mark": mark, "x": x, "y": y, "text": text, "keys": keys,
+                       "amount": amount, "horizontal": horizontal}, frame_id)]
+    plan[-1]["until"] = plan[-1]["until"] or until
     record = context.get("frame", frame_id) if frame_id is not None else None
     reference = window or (record["metadata"]["target"] if record else None)
     if reference is None:
         raise ValueError("Pass the frame_id of a window observation, or a window reference.")
+    legend = {item["number"]: item for item in record["metadata"]["legend"]} if record else {}
+    for step in plan:
+        if step["mark"] is not None and step["mark"] not in legend:
+            raise ValueError(f"The frame has no mark {step['mark']}.")
     note = dict((record or {}).get("note") or {})
-    report = {"outcome": "done", "action": action}
+    sent = []
+    report = {"outcome": "done", "action": "steps", "sent": sent} if batch else {"outcome": "done",
+                                                                                 "action": plan[0]["action"]}
     native = _native()
-    app = before = watch = None
+    app = before = None
 
     def finish(**outcome):
         report.update(outcome)
-        if report["outcome"] == "done" and watch is not None:
-            waited = watch.until(lambda: until == "settled" or watch.changed, wait_ms, quiet_ms)
-            report["wait"] = {"until": until, **waited, **({} if waited["met"] else
-                                                           {"still": waited["still"] or _UNMET[until]})}
         if after == "none":
             return Observation(report)
-        if report["outcome"] == "done" and watch is None:
+        if (report["outcome"] == "done" or sent) and "wait" not in report:
             _settle(settle_ms)
         return _look_again(desktop, app, before, frame_id, note, report, after)
+
+    def send(step, entry, host, first):
+        """Send one step to `host`, the window its input goes to. Return why it was not sent, and its watch."""
+        nonlocal before
+        action, x, y = step["action"], step["x"], step["y"]
+        element = owner = watch = result = None
+        if entry is not None:
+            try:
+                owner = app if entry.get("window") in (None, app.ref) else desktop.bind(entry["window"])
+                element = owner.element(entry["ref"])
+            except (StaleWindowError, StaleElementError, UIAError) as error:
+                return {"outcome": "changed", "reason": "control_changed", "detail": str(error)}, None
+
+        def ready():
+            nonlocal watch, before
+            _front(host)
+            if step["until"]:
+                watch = _Watch(desktop, host)  # Measure change from after the window came forward.
+            if first:
+                before = _foreground(native)
+
+        def patterned(name, fallback):
+            outcome = _pattern(getattr(element, name))
+            if outcome == "unsupported":
+                return fallback()
+            if outcome == "slow":
+                report["note"] = _SLOW
+
+        try:
+            if step["until"] and (action in _NEEDS_MARK or action == "focus"):
+                watch = _Watch(desktop, host)  # The others measure from after the window came forward.
+            if action in _POINTER or action == "hover":
+                ready()
+                if element is not None:
+                    result = element.hover() if action == "hover" else element.click(**_POINTER[action])
+                else:
+                    result = (host.hover(x, y, frame_id=frame_id) if action == "hover"
+                              else host.click(x, y, frame_id=frame_id, **_POINTER[action]))
+            elif action == "scroll":
+                ready()
+                if element is not None:
+                    owner.scroll(*element._center(1000), step["amount"] * 120, horizontal=step["horizontal"])
+                else:
+                    result = vision.click(context, host, frame_id, x, y,
+                                          scroll=(step["amount"] * 120, step["horizontal"]))
+            elif action == "set_text":
+                outcome = _pattern(lambda: element.set_value(step["text"]))
+                if outcome == "unsupported":
+                    ready()
+                    element.click()
+                    host.shortcut("Ctrl+A")
+                    host.type_text(step["text"])
+                elif outcome == "slow":
+                    report["note"] = _SLOW
+            elif action == "type":
+                ready()
+                if element is not None:
+                    result = element.click()
+                elif x is not None:
+                    result = host.click(x, y, frame_id=frame_id)
+                if result is None or result.get("state") != "changed":
+                    host.type_text(step["text"])
+            elif action == "key":
+                ready()
+                for chord in [step["keys"]] if isinstance(step["keys"], str) else list(step["keys"]):
+                    host.shortcut(chord)
+            elif action in ("select", "toggle"):
+                patterned(action, lambda: (ready(), element.click()))
+            elif action == "expand":
+                patterned("expand", lambda: None if owner._popups() else (ready(), element.click()))
+            elif action == "collapse":
+                patterned("collapse", lambda: (ready(), host.shortcut("Escape")) if owner._popups() else None)
+            elif action == "invoke":
+                if patterned("invoke", lambda: True):
+                    return {"outcome": "rejected", "detail": "The control has no Invoke pattern. Use click."}, watch
+            elif action == "focus":
+                host.focus()
+        except InputTargetError as error:
+            return {"outcome": "changed", "reason": "input_target_changed", "detail": str(error)}, watch
+        except StaleWindowError:
+            return {"outcome": "changed", "reason": "window_closed"}, watch
+        except StaleElementError as error:
+            return {"outcome": "changed", "reason": "control_changed", "detail": str(error)}, watch
+        except UIAError as error:
+            return {"outcome": "rejected", "detail": str(error)}, watch
+        if isinstance(result, dict) and result.get("state") == "changed":
+            return {"outcome": "changed", "reason": result["reason"],
+                    **({"detail": result["detail"]} if "detail" in result else {})}, watch
+        return None, watch
 
     try:
         app = desktop.bind(reference)
     except StaleWindowError:
         return finish(outcome="changed", reason="window_closed")
-    entry = element = owner = None
-    if mark is not None:
-        entry = next((item for item in record["metadata"]["legend"] if item["number"] == mark), None)
-        if entry is None:
-            raise ValueError(f"The frame has no mark {mark}.")
-        report["target"] = f'{entry["role"]} "{_clip(entry["name"])}"'
-        try:
-            owner = app if entry.get("window") in (None, app.ref) else desktop.bind(entry["window"])
-            element = owner.element(entry["ref"])
-        except (StaleWindowError, StaleElementError, UIAError) as error:
-            return finish(outcome="changed", reason="control_changed", detail=str(error))
-
-    def ready():
-        nonlocal watch
-        _front(app)
-        if until:
-            watch = _Watch(desktop, app)  # Measure change from after the window came forward.
-
-    def need(value, message):
-        if value is None:
-            raise ValueError(message)
-        return value
-
-    def press():
-        if element is not None:
-            return element.click()
-        if x is not None:
-            return app.click(x, y, frame_id=frame_id)
-
-    def patterned(name, fallback):
-        outcome = _pattern(getattr(need(element, f"{action} needs a mark."), name))
-        if outcome == "unsupported":
-            fallback()
-        elif outcome == "slow":
-            report["note"] = _SLOW
-
-    sent = None
-    try:
-        before = _foreground(native)
-        if until:
-            watch = _Watch(desktop, app)
-        if action in _POINTER or action == "hover":
-            ready()
-            before = _foreground(native)
-            if element is not None:
-                sent = element.hover() if action == "hover" else element.click(**_POINTER[action])
-            elif x is not None:
-                sent = (app.hover(x, y, frame_id=frame_id) if action == "hover"
-                        else app.click(x, y, frame_id=frame_id, **_POINTER[action]))
-            else:
-                raise ValueError(f"{action} needs a mark or a point.")
-        elif action == "scroll":
-            notches = need(amount, "scroll needs amount, in wheel notches. Negative scrolls down or right.")
-            ready()
-            before = _foreground(native)
-            if element is not None:
-                owner.scroll(*element._center(1000), notches * 120, horizontal=bool(horizontal))
-            elif x is not None:
-                sent = vision.click(context, app, frame_id, x, y, scroll=(notches * 120, bool(horizontal)))
-            else:
-                raise ValueError("scroll needs a mark or a point.")
-        elif action == "set_text":
-            need(text, "set_text needs text.")
-
-            def retype():
-                ready()
-                element.click()
-                app.shortcut("Ctrl+A")
-                app.type_text(text)
-
-            need(element, "set_text needs a mark.")
-            outcome = _pattern(lambda: element.set_value(text))
-            if outcome == "unsupported":
-                retype()
-            elif outcome == "slow":
-                report["note"] = _SLOW
-        elif action == "type":
-            need(text, "type needs text.")
-            ready()
-            before = _foreground(native)
-            sent = press()
-            if sent is None or sent.get("state") != "changed":
-                app.type_text(text)
-        elif action == "key":
-            chords = [keys] if isinstance(keys, str) else list(need(keys, "key needs keys, such as [\"Ctrl+S\"]."))
-            ready()
-            before = _foreground(native)
-            for chord in chords:
-                app.shortcut(chord)
-        elif action in ("select", "toggle"):
-            patterned(action, lambda: (ready(), element.click()))
-        elif action == "expand":
-            patterned("expand", lambda: None if owner._popups() else (ready(), element.click()))
-        elif action == "collapse":
-            patterned("collapse", lambda: (ready(), app.shortcut("Escape")) if owner._popups() else None)
-        elif action == "invoke":
-            patterned("invoke", lambda: report.update(
-                outcome="rejected", detail="The control has no Invoke pattern. Use click."))
-        elif action == "focus":
-            app.focus()
-    except InputTargetError as error:
-        return finish(outcome="changed", reason="input_target_changed", detail=str(error))
-    except StaleWindowError:
-        return finish(outcome="changed", reason="window_closed")
-    except StaleElementError as error:
-        return finish(outcome="changed", reason="control_changed", detail=str(error))
-    except UIAError as error:
-        return finish(outcome="rejected", detail=str(error))
-    if isinstance(sent, dict) and sent.get("state") == "changed":
-        return finish(outcome="changed", reason=sent["reason"], **({"detail": sent["detail"]} if "detail" in sent else {}))
+    current = app  # Where key and type steps go: the window, or the dialog of its application that opened since.
+    for index, step in enumerate(plan):
+        entry = legend.get(step["mark"])
+        label = step["action"]
+        if entry is not None:
+            target = f'{entry["role"]} "{_clip(entry["name"])}"'
+            label = f"{label} {target}"
+            if not batch:
+                report["target"] = target
+        place = f"step {index + 1} of {len(plan)}"
+        front = _foreground(native)
+        if index == 0:
+            before = front
+        targeted = entry is not None or step["x"] is not None
+        stopped, watch = send(step, entry, app if targeted else current, index == 0)
+        if stopped:
+            return finish(**stopped, **({"stopped": f"{place}: {label}"} if batch else {}))
+        sent.append(label)
+        if watch is not None:
+            waited = watch.until(lambda: step["until"] == "settled" or watch.changed, wait_ms, quiet_ms)
+            report["wait"] = {"until": step["until"], **waited,
+                              **({} if waited["met"] else {"still": waited["still"] or _UNMET[step["until"]]})}
+        if index == len(plan) - 1:
+            break
+        if watch is None:
+            _settle(min(settle_ms, 300), 0.05, 0.05)
+        elif not waited["met"]:
+            return finish(stopped=f"after {place}: its wait was not met")
+        report.pop("wait", None)
+        # Follow the foreground to another window of the same application. Stop for anything else.
+        now = desktop._focused_window()
+        if now and now["hwnd"] not in (front, current.hwnd) and not any(
+                popup["hwnd"] == current.hwnd for popup in _popup_rows(now["hwnd"])):
+            try:
+                if now["ref"] is None or now.get("pid") != current.pid:
+                    raise StaleWindowError("Another application took the foreground.")
+                current = desktop.bind(now["ref"])
+            except StaleWindowError:
+                return finish(outcome="changed", reason="foreground_changed",
+                              stopped=f"after {place}: another application took the foreground")
     return finish()
 
 

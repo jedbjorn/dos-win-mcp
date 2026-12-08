@@ -40,9 +40,10 @@ Point a Streamable HTTP MCP client at `http://127.0.0.1:8765/mcp` or run `python
 1. Call `observe` with no arguments and take the `ref` of the window you want.
 2. Call `observe` with that `window`. The reply lists the controls as numbered lines, includes the numbered screenshot and gives a `frame_id`.
 3. Call `act` with an `action`, the `frame_id` and the `mark` of a control, or `x` and `y` in the screenshot for a surface without controls. The reply says whether the input was sent and returns the next observation, which follows a dialog that opens or closes.
-4. When a step takes time, pass `until` to `act`, or call `wait` afterward. `until` set to `settled` returns once the screen is quiet and the application answers again. `wait` can also hold for a change, a window title, a window closing, or text appearing or going away. The reply says whether that happened, and how long it took.
+4. When you already know the next few inputs, pass them to `act` as `steps` in place of `action`. They are sent in order and one observation follows the last. Key and type steps without a mark or point follow the application into a dialog that an earlier step opened.
+5. When a step takes time, pass `until` to `act`, or call `wait` afterward. `until` set to `settled` returns once the screen is quiet and the application answers again. `wait` can also hold for a change, a window title, a window closing, or text appearing or going away. The reply says whether that happened, and how long it took.
 
-Each call takes about 0.4 to 1.6 seconds on the W10C fixture (median 0.9 seconds), plus whatever it waits for. Switch to `execute_script` when a task loops over many controls, reads a table, or should check its own result.
+Each call takes about 0.1 to 0.7 seconds on the W10C fixture at 100% scaling (median 0.5 seconds), plus whatever it waits for. Switch to `execute_script` when a task loops over many controls, reads a table, or should check its own result.
 
 Revit's project window answers UI Automation too slowly to list in full. `observe` returns its screenshot with whatever the scan reached in four seconds, and `observe` with `limit` set to 0 returns the screenshot alone in about half a second. Click the ribbon and the canvas by `x` and `y`. Menus, drop-down lists and dialogs that open are numbered as usual.
 

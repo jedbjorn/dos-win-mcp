@@ -12,7 +12,7 @@ An image costs tokens by its pixel count, so `observe`, `act` and `wait` send a 
 
 ## Look and act without a script
 
-Two tools cover exploring and single steps. `observe()` lists the open windows. `observe(window=ref)` brings that window to the foreground and returns a screenshot with its usable controls numbered, the same controls as text lines such as `14 ComboBox "Display Units" = "Metric"`, any open dialogs, and a `frame_id`. `act(action, frame_id, mark=14)` does one thing to a numbered control and returns what changed with a fresh observation, so each step is one call. Target a pixel of the frame image with `x` and `y` where a surface has no controls.
+Two tools cover exploring and single steps. `observe()` lists the open windows. `observe(window=ref)` brings that window to the foreground and returns a screenshot with its usable controls numbered, the same controls as text lines such as `14 ComboBox "Display Units" = "Metric"`, any open dialogs, and a `frame_id`. `act(action, frame_id, mark=14)` does one thing to a numbered control and returns what changed with a fresh observation, so each step is one call. `act(frame_id, steps=[...])` does several and returns one observation. Target a pixel of the frame image with `x` and `y` where a surface has no controls.
 
 | Action | Needs | Effect |
 | --- | --- | --- |
@@ -26,6 +26,34 @@ Two tools cover exploring and single steps. `observe()` lists the open windows. 
 | `focus` | a frame or `window` | Brings the window to the foreground. |
 
 `key`, `type` and `focus` can take `window=ref` in place of a frame. The reply has an `outcome`. `done` means the input or pattern call was sent. `changed` means the frame was stale (see `reason`) and nothing was sent. `rejected` means the control cannot do that. The observation that follows is of the same window, or of the dialog or window that took the foreground, with `previous_window` saying which window you left and whether it closed. `changed_region` bounds the pixels that differ from the frame you acted on, and `pixels_changed: false` says nothing visibly happened. `after` picks the image: `full` (default), `changed` (a native-resolution cut of the changed pixels, with `view` giving its place in the window, and marks and points still valid against the returned `frame_id`), `text` (controls only) or `none` (skip the observation).
+
+### Several steps in one call
+
+`act(frame_id, steps=[...])` sends several inputs in order and returns one observation after the last, which saves a round trip for every step you already know. Each step is an object with an `action` and what that action needs: `mark` or `x` and `y`, `text`, `keys`, `amount`, `horizontal`, and optionally its own `until`. Marks and points are those of the one `frame_id`.
+
+```json
+{"frame_id": "<frame_id>", "until": "settled", "steps": [
+  {"action": "set_text", "mark": 4, "text": "draft"},
+  {"action": "set_text", "mark": 5, "text": "final"},
+  {"action": "click", "mark": 9}
+]}
+```
+
+```json
+{"window": "<window ref>", "steps": [
+  {"action": "key", "keys": ["Ctrl+S"], "until": "changed"},
+  {"action": "type", "text": "visit.txt"},
+  {"action": "key", "keys": ["Enter"]}
+]}
+```
+
+- A call takes up to 30 steps. Every step is checked before the first is sent. A malformed step, or a mark the frame does not have, is an error and sends nothing.
+- A `key` or `type` step without a mark or point goes to the window of the same application that holds the foreground when its turn comes, so the second example types into the Save As dialog that the first step opened. A step with a mark or point always addresses the frame's window, and its pointer input is not sent once a dialog covers it.
+- A step that cannot be sent stops the rest. So does another application taking the foreground (`reason: "foreground_changed"`), and a step's own `until` that is not met within `wait_ms`. The reply's `sent` lists the steps that were sent, and `stopped` names where it ended and why. `outcome` and `reason` are those of the step that stopped it.
+- The steps follow one another after a short pause. Give a step `until` (`settled` or `changed`) when the next one needs its effect to have arrived, such as a dialog that takes a moment to open. The call's own `until` applies to the last step, and the reply's `wait` is that of the last step sent.
+- A control that only appears after an earlier step has no mark in the frame. Reach it with keys, or end the call there and act on the next observation.
+
+Scripts call the same thing with `win.act(frame_id=..., steps=[...])`.
 
 `observe` also takes `region` (left, top, right, bottom in pixels of the window's whole image, returned at the screen's resolution for reading small text), `image=False` for text only (static text is then listed too), `marks=False` for a clean image, `limit` (default 80, the rest counted in `more_controls`), `roles` to choose control types, and `focus=False` to leave the window order alone. Title-bar buttons and scroll-bar arrows are left out.
 
@@ -43,7 +71,7 @@ Some applications answer UI Automation slowly. Revit's project window needs abou
 | `closed` | The window is gone. | `window_open` |
 | `text`, `gone` | A control name containing `text` is present, or absent. | `text_absent`, `text_present` |
 
-Quiet means all of these for `quiet_ms` (default 600): no pixel changed in the window, its popups or the foreground window, no popup or foreground change, the window's thread answers messages, and the pointer shows no hourglass over it. A blinking text caret is ignored. Every condition also waits for quiet, so the observation is not taken halfway through a repaint.
+Quiet means all of these for `quiet_ms` (default 400): no pixel changed in the window, its popups or the foreground window, no popup or foreground change, the window's thread answers messages, and the pointer shows no hourglass over it. A blinking text caret is ignored. Every condition also waits for quiet, so the observation is not taken halfway through a repaint.
 
 `outcome` is `done` when the condition was met, `timeout` when `timeout_ms` (default 30000, at most 300000) ran out, and `interrupted` when another window took the foreground before a `window`, `closed`, `text` or `gone` condition was met, which is how an error dialog shows up. `wait` holds `until`, `met`, `ms` and `changed` (whether anything changed at all), and `still` when unmet. The observation follows the same rules as after `act`, including `after`, `changed_region` and `previous_window`. After a timeout, call `wait` again to keep waiting. Pass `window=ref` in place of a frame. With neither, the foreground window is watched. `region` limits the watched pixels, which keeps an animation elsewhere in the window from holding the wait.
 

@@ -106,8 +106,8 @@ class Clock:
 
 
 class Window:
-    def __init__(self, desk, ref, hwnd, title, rectangle):
-        self.desk, self.ref, self.hwnd, self.title, self.rectangle = desk, ref, hwnd, title, rectangle
+    def __init__(self, desk, ref, hwnd, title, rectangle, pid=1):
+        self.desk, self.ref, self.hwnd, self.title, self.rectangle, self.pid = desk, ref, hwnd, title, rectangle, pid
         self.identity = {"hwnd": hwnd}
         self.controls, self.dialogs, self.closed, self.covered = [], [], False, False
 
@@ -159,6 +159,8 @@ class Window:
 
     def shortcut(self, chord):
         self.desk.log.append(("key", chord))
+        self.desk.keyed.append((self.title, chord))
+        self.desk.on_key(chord)
 
     def query(self, *, name, fields, limit, timeout_ms):
         self.validate()
@@ -166,6 +168,7 @@ class Window:
 
     def type_text(self, text):
         self.desk.log.append(("type", text))
+        self.desk.keyed.append((self.title, text))
 
 
 class Desk:
@@ -178,6 +181,10 @@ class Desk:
         self.windows_by_ref = {"main": self.main, "dialog": self.dialog}
         self.foreground = 10
         self.screen = (0, 0, 1920, 1080)
+        self.keyed = []  # Which window each key chord and typed text went to
+
+    def on_key(self, chord):
+        pass
 
     def bind(self, ref):
         window = self.windows_by_ref[ref]
@@ -186,7 +193,7 @@ class Desk:
 
     def _focused_window(self):
         window = next((item for item in self.windows_by_ref.values() if item.hwnd == self.foreground), None)
-        return {"hwnd": window.hwnd, "ref": window.ref} if window else None
+        return {"hwnd": window.hwnd, "ref": window.ref, "pid": window.pid} if window else None
 
     def windows(self):
         return [{"hwnd": window.hwnd, "ref": window.ref, "title": window.title, "class_name": "Test", "pid": 1,
@@ -385,7 +392,7 @@ class InteractTest(unittest.TestCase):
         seen = self.look()
         quiet = interact.wait(self.desk, "settled", frame_id=seen.data["frame_id"])
         self.assertEqual((quiet.data["outcome"], quiet.data["wait"]),
-                         ("done", {"until": "settled", "met": True, "ms": 600, "changed": False}))
+                         ("done", {"until": "settled", "met": True, "ms": 400, "changed": False}))
         self.assertIs(quiet.data["pixels_changed"], False)
 
         nothing = interact.wait(self.desk, "changed", frame_id=seen.data["frame_id"], timeout_ms=3000)
@@ -397,12 +404,12 @@ class InteractTest(unittest.TestCase):
         clock.at(start + 1200, lambda: setattr(self.desk, "lit", True))
         lit = interact.wait(self.desk, "changed", frame_id=seen.data["frame_id"], after="changed")
         self.assertEqual((lit.data["outcome"], lit.data["wait"]["changed"]), ("done", True))
-        self.assertEqual(lit.data["wait"]["ms"], 1800)  # The change, then 600 ms of quiet
+        self.assertEqual(lit.data["wait"]["ms"], 1600)  # The change, then 400 ms of quiet
         self.assertEqual(lit.data["view"], [168, 68, 400, 188])
 
         # What already differs from the frame the caller last saw counts as change.
         late = interact.wait(self.desk, "changed", frame_id=seen.data["frame_id"], after="none")
-        self.assertEqual(late.data, {"outcome": "done", "wait": {"until": "changed", "met": True, "ms": 600,
+        self.assertEqual(late.data, {"outcome": "done", "wait": {"until": "changed", "met": True, "ms": 400,
                                                                   "changed": True}})
 
     def test_wait_ignores_a_blinking_caret_and_holds_while_the_window_is_busy(self):
@@ -411,7 +418,7 @@ class InteractTest(unittest.TestCase):
             clock.at(tick * 500, lambda: setattr(self.desk, "caret", not self.desk.caret))
         caret = interact.wait(self.desk, "settled", window="main", after="text")
         self.assertEqual((caret.data["wait"]["met"], caret.data["wait"]["ms"], caret.data["wait"]["changed"]),
-                         (True, 600, False))
+                         (True, 400, False))
 
         self.desk.hung = True
         clock.at(clock.ms + 4000, lambda: setattr(self.desk, "hung", False))
@@ -419,7 +426,7 @@ class InteractTest(unittest.TestCase):
         self.assertEqual(busy.data, {"outcome": "timeout", "wait": {
             "until": "settled", "met": False, "ms": 2000, "changed": False, "still": "not_responding"}})
         loaded = interact.wait(self.desk, "settled", window="main", after="none")
-        self.assertEqual((loaded.data["outcome"], loaded.data["wait"]["ms"]), ("done", 2550))  # Last seen busy at 1950, then 600 ms of quiet
+        self.assertEqual((loaded.data["outcome"], loaded.data["wait"]["ms"]), ("done", 2300))  # Last seen busy at 1900, then 400 ms of quiet
 
         self.desk.pointer = (300, 200)  # A wait cursor over the window
         spinning = interact.wait(self.desk, "settled", window="main", timeout_ms=1500, after="none")
@@ -441,7 +448,7 @@ class InteractTest(unittest.TestCase):
         opened = interact.wait(self.desk, "window", title="project units")
         self.assertEqual((opened.data["outcome"], opened.data["window"]["title"], opened.data["controls"]),
                          ("done", "Project Units", ['1 Button "Cancel"']))
-        self.assertEqual(opened.data["wait"]["ms"], 1500)  # Open at 900, quiet by 1500
+        self.assertEqual(opened.data["wait"]["ms"], 1300)  # Open at 900, quiet by 1300
 
         # A dialog that opens instead of what was waited for ends the wait, and is what the reply shows.
         self.desk.on_click(self.desk.dialog.controls[0])
@@ -449,7 +456,7 @@ class InteractTest(unittest.TestCase):
         clock.at(clock.ms + 450, lambda: self.desk.on_click(self.open))
         error = interact.wait(self.desk, "text", window="main", text="Export complete")
         self.assertEqual((error.data["outcome"], error.data["wait"]), ("interrupted", {
-            "until": "text", "met": False, "ms": 1050, "changed": True, "still": "text_absent"}))
+            "until": "text", "met": False, "ms": 900, "changed": True, "still": "text_absent"}))  # Seen at 500, quiet by 900
         self.assertEqual((error.data["window"]["title"], error.data["previous_window"]),
                          ("Project Units", {"ref": "main", "closed": False}))
 
@@ -462,7 +469,7 @@ class InteractTest(unittest.TestCase):
 
         clock.at(clock.ms + 1000, lambda: self.desk.main.add("Text", "Export complete", (120, 370, 260, 390)))
         text = interact.wait(self.desk, "text", window="main", text="export COMPLETE", after="none")
-        self.assertEqual((text.data["outcome"], text.data["wait"]["ms"]), ("done", 1350))  # Controls are read every 450 ms.
+        self.assertEqual((text.data["outcome"], text.data["wait"]["ms"]), ("done", 1200))  # Controls are read every 400 ms.
         present = interact.wait(self.desk, "gone", window="main", text="Export", timeout_ms=1000, after="none")
         self.assertEqual(present.data["wait"]["still"], "text_present")
         clock.at(clock.ms + 500, lambda: self.desk.main.controls.pop())
@@ -478,7 +485,7 @@ class InteractTest(unittest.TestCase):
         self.desk.on_click = lambda control: clock.at(clock.ms + 2000, lambda: setattr(self.desk, "lit", True))
         lit = self.act("click", seen, "Light", until="changed")
         self.assertEqual((lit.data["outcome"], lit.data["wait"]),
-                         ("done", {"until": "changed", "met": True, "ms": 2700, "changed": True}))  # Seen at 2100, quiet by 2700
+                         ("done", {"until": "changed", "met": True, "ms": 2400, "changed": True}))  # Seen at 2000, quiet by 2400
         self.assertEqual(lit.data["changed_region"], [200, 100, 220, 110])
 
         self.desk.on_click = lambda control: None
@@ -487,6 +494,91 @@ class InteractTest(unittest.TestCase):
                          ("done", False, "unchanged"))
         with self.assertRaises(ValueError):
             self.act("click", dud, "Light", until="window")
+
+    def test_steps_run_in_order_and_are_followed_by_one_observation(self):
+        seen = self.look()
+        self.units.patterns.add("set_value")
+        marks = {line.split('"')[1]: int(line.split()[0]) for line in seen.data["controls"]}
+        done = interact.act(self.desk, frame_id=seen.data["frame_id"], steps=[
+            {"action": "set_text", "mark": marks["Units"], "text": "Survey"},
+            {"action": "click", "mark": marks["Light"]},
+            {"action": "key", "keys": ["Ctrl+S"]},
+        ])
+        self.assertEqual(self.desk.log, [("set_value", "Units", "Survey"), ("click", "Light", {}), ("key", "Ctrl+S")])
+        self.assertEqual((done.data["outcome"], done.data["action"], done.data["sent"]),
+                         ("done", "steps", ['set_text ComboBox "Units"', 'click Button "Light"', "key"]))
+        self.assertNotIn("stopped", done.data)
+        self.assertEqual(done.data["changed_region"], [200, 100, 220, 110])  # Against the frame the steps began from
+        self.assertEqual(done.data["image"], [400, 300])
+
+        # Nothing is sent when any step is malformed, or names a mark the frame does not have.
+        del self.desk.log[:]
+        for steps in ([{"action": "click", "mark": 1}, {"action": "type"}], [{"action": "click", "mark": 99}],
+                      [{"action": "click", "mark": 1, "button": "left"}], [], "click",
+                      [{"action": "key", "keys": ["Enter"], "until": "window"}]):
+            with self.subTest(steps=steps), self.assertRaises(ValueError):
+                interact.act(self.desk, frame_id=seen.data["frame_id"], steps=steps)
+        with self.assertRaises(ValueError):
+            interact.act(self.desk, "click", frame_id=seen.data["frame_id"], steps=[{"action": "click", "mark": 1}])
+        self.assertEqual(self.desk.log, [])
+
+    def test_key_and_type_steps_follow_the_dialog_that_an_earlier_step_opened(self):
+        seen = self.look()
+        self.desk.on_key = lambda chord: chord == "Escape" and self.desk.on_click(self.desk.dialog.controls[0])
+        marks = {line.split('"')[1]: int(line.split()[0]) for line in seen.data["controls"]}
+        done = interact.act(self.desk, frame_id=seen.data["frame_id"], steps=[
+            {"action": "click", "mark": marks["Open Project Units"]},
+            {"action": "type", "text": "Imperial"},
+            {"action": "key", "keys": ["Escape"]},
+            {"action": "key", "keys": ["Ctrl+S"]},
+        ])
+        self.assertEqual(self.desk.keyed, [("Project Units", "Imperial"), ("Project Units", "Escape"), ("Trial", "Ctrl+S")])
+        self.assertEqual((done.data["outcome"], len(done.data["sent"]), done.data["window"]["title"]),
+                         ("done", 4, "Trial"))
+
+    def test_steps_stop_at_the_first_one_that_cannot_be_sent_or_whose_wait_is_not_met(self):
+        clock = self.clock()
+        seen = self.look()
+        marks = {line.split('"')[1]: int(line.split()[0]) for line in seen.data["controls"]}
+        click = lambda name, **more: {"action": "click", "mark": marks[name], **more}
+        frame = seen.data["frame_id"]
+
+        # Another application takes the foreground: the steps after it are not typed into it.
+        mail = Window(self.desk, "mail", 30, "Mail", (600, 100, 900, 400), pid=2)
+        self.desk.windows_by_ref["mail"] = mail
+        self.desk.on_click = lambda control: setattr(self.desk, "foreground", 30)
+        stolen = interact.act(self.desk, frame_id=frame, steps=[click("Light"), {"action": "type", "text": "secret"}])
+        self.assertEqual((stolen.data["outcome"], stolen.data["reason"], stolen.data["sent"]),
+                         ("changed", "foreground_changed", ['click Button "Light"']))
+        self.assertIn("after step 1 of 2", stolen.data["stopped"])
+        self.assertEqual((self.desk.keyed, stolen.data["window"]["title"]), ([], "Mail"))
+        del self.desk.windows_by_ref["mail"]
+        self.desk.foreground, self.desk.on_click = 10, lambda control: None
+
+        # A control that is gone by the time its step comes.
+        self.desk.main.controls.remove(self.wrap)
+        stale = interact.act(self.desk, frame_id=frame, steps=[click("Light"), click("Wrap"), click("Light")])
+        self.assertEqual((stale.data["outcome"], stale.data["reason"], stale.data["sent"], stale.data["stopped"]),
+                         ("changed", "control_changed", ['click Button "Light"'], 'step 2 of 3: click CheckBox "Wrap"'))
+        self.assertEqual(self.desk.log.count(("click", "Light", {})), 2)
+
+        # A step can wait for its own effect before the next one is sent.
+        del self.desk.log[:]
+        self.desk.on_click = lambda control: clock.at(clock.ms + 1000, lambda: setattr(self.desk, "lit", True))
+        waited = interact.act(self.desk, frame_id=frame, after="none", steps=[
+            click("Light", until="changed"), {"action": "key", "keys": ["Enter"]}])
+        self.assertEqual((waited.data["outcome"], len(waited.data["sent"]), self.desk.log[-1]), ("done", 2, ("key", "Enter")))
+        self.assertNotIn("wait", waited.data)  # The reply's wait is that of the last step.
+        self.desk.on_click = lambda control: None
+        unmet = interact.act(self.desk, frame_id=frame, wait_ms=1000, after="none", until="settled", steps=[
+            click("Light", until="changed"), {"action": "key", "keys": ["Tab"]}])
+        self.assertEqual((unmet.data["outcome"], unmet.data["sent"], unmet.data["wait"]["still"]),
+                         ("done", ['click Button "Light"'], "unchanged"))
+        self.assertIn("after step 1 of 2", unmet.data["stopped"])
+        self.assertNotEqual(self.desk.log[-1], ("key", "Tab"))
+        last = interact.act(self.desk, frame_id=frame, after="none", until="settled", steps=[
+            click("Light"), {"action": "key", "keys": ["Tab"]}])
+        self.assertEqual(last.data["wait"], {"until": "settled", "met": True, "ms": 400, "changed": False})
 
     def test_stale_marks_and_covered_points_send_nothing(self):
         seen = self.look()
