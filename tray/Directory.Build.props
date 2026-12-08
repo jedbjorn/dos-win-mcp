@@ -1,0 +1,29 @@
+<Project>
+
+  <!--
+    dos-win-mcp tray: properties shared by the app, its UI-free core and the tests.
+
+    The target framework is the current .NET LTS, named once here. The app is published self-contained
+    (tray/build.sh), so the machine needs no .NET at all; RollForward=Major is still set, so a
+    framework-dependent build would run on any later .NET. No package versions are pinned anywhere:
+    the app and the core take no packages; the tests float on major versions.
+  -->
+
+  <PropertyGroup>
+    <TrayNet>net10.0</TrayNet>
+    <Product>dos-win-mcp</Product>
+    <Company>Designs/OS</Company>
+    <Authors>jedbjorn</Authors>
+    <Copyright>© 2026 Designs/OS</Copyright>
+    <!-- tray/build.sh passes the package version from pyproject.toml as -p:Version. -->
+    <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);1591;CA1416</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+</Project>

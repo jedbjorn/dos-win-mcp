@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    dos-win-mcp-tray.exe: the product's launchable app, notification-area icon and window (shared/app-build/contract.md,
+    "Tray app"). Modelled on rst-c's RST.Tray: WPF with no App.xaml (Program.Main is the entry point), no third-party
+    packages, its own Shell_NotifyIcon wrapper and native menu, the RST.UI look (Theme.xaml, palettes, dark title bar,
+    first-frame cloaking) copied in. Published self-contained for win-x64 by tray/build.sh.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>$(TrayNet)-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <RollForward>Major</RollForward>
+    <RootNamespace>DosWinMcp.Tray</RootNamespace>
+    <AssemblyName>dos-win-mcp-tray</AssemblyName>
+    <!-- The file description: the name Windows shows for the app on the taskbar and in Task Manager. -->
+    <AssemblyTitle>dos-win-mcp</AssemblyTitle>
+    <IsPackable>false</IsPackable>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationIcon>..\..\branding\dos-win-mcp.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>DosWinMcp.Tray.Program</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DosWinMcp.Tray.Core\DosWinMcp.Tray.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The window's icon, and one notification-area icon per state (branding/generate-icons.sh). -->
+    <EmbeddedResource Include="..\..\branding\dos-win-mcp.ico" LogicalName="DosWinMcp.Tray.app.ico" Link="Resources\dos-win-mcp.ico" />
+    <EmbeddedResource Include="..\..\branding\tray-stopped.ico" LogicalName="DosWinMcp.Tray.tray-stopped.ico" Link="Resources\tray-stopped.ico" />
+    <EmbeddedResource Include="..\..\branding\tray-running.ico" LogicalName="DosWinMcp.Tray.tray-running.ico" Link="Resources\tray-running.ico" />
+    <EmbeddedResource Include="..\..\branding\tray-active.ico" LogicalName="DosWinMcp.Tray.tray-active.ico" Link="Resources\tray-active.ico" />
+    <EmbeddedResource Include="..\..\branding\tray-paused.ico" LogicalName="DosWinMcp.Tray.tray-paused.ico" Link="Resources\tray-paused.ico" />
+  </ItemGroup>
+
+</Project>
