@@ -14,6 +14,7 @@ from typing import Any
 
 from . import CLIENT_IDS, computer_use, connect, disconnect, list_clients, uninstall
 from .presence import from_service
+from ..paths import default_port
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -24,8 +25,9 @@ def _parser() -> argparse.ArgumentParser:
     def command(name: str, text: str) -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=text)
         sub.add_argument("--json", action="store_true", help="print one JSON object")
-        sub.add_argument("--port", type=int, default=8765,
-                         help="service port, for whether a client is connected (default 8765)")
+        sub.add_argument("--port", type=int, default=default_port(),
+                         help="service port, for whether a client is connected (default: the installed "
+                              "service's, else 8765)")
         return sub
 
     command("list", "list the agent apps and their state")

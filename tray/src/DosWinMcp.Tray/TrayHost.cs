@@ -220,11 +220,11 @@ internal sealed class TrayHost : ITrayHost, IDisposable
     private void StartBackend()
     {
         void Info(string m) => Log.Information("{Message}", m);
-        var cli = new CliBackend(LocateCli, new ProcessCommandRunner(), () => _settings.Port, Info);
+        var cli = new CliBackend(LocateCli, new ProcessCommandRunner(), () => ServicePort(), Info);
         var control = new ControlClient(ControlClient.DefaultHandler(),
             port => ControlClient.ReadTokenFile(ControlClient.TokenPath(TrayPaths.StateDir, port)));
         _backend = new DosWinMcpBackend(cli, control);
-        _model = new TrayModel(_backend, TimeProvider.System, () => _settings.EffectivePort, Info);
+        _model = new TrayModel(_backend, TimeProvider.System, ServicePort, Info);
         _model.Changed += (_, _) => OnModelChanged();
         _agents = new AgentsModel(_backend, TimeProvider.System, Info);
         _agents.Changed += (_, _) => _window?.ViewModel.Agents.Refresh();
@@ -232,6 +232,9 @@ internal sealed class TrayHost : ITrayHost, IDisposable
         _timer.Tick += OnTick;
         _timer.Start();
     }
+
+    /// <summary>The service's port, read now: the install record's (setup's /PORT), else tray.json's, else 8765.</summary>
+    private int ServicePort() => InstallRecord.ResolvePort(InstallRecord.Read(TrayPaths.InstallRecordFile), _settings);
 
     /// <summary>Finds the CLI now (an install or repair while the tray runs is picked up); logs where, when that changes.</summary>
     private CliCommand? LocateCli()

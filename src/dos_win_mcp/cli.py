@@ -12,7 +12,7 @@ import json
 import sys
 
 from . import __version__
-from .paths import DEFAULT_PORT
+from .paths import default_port
 
 
 class _Parser(argparse.ArgumentParser):
@@ -33,15 +33,16 @@ def _port(value):
 
 
 def build_parser():
+    port = default_port()  # 8765, or the port setup was given with /PORT when this is the installed Python
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--port", type=_port, default=argparse.SUPPRESS,
-                        help=f"Guest loopback port (default {DEFAULT_PORT})")
+                        help=f"Guest loopback port (default {port})")
     output = argparse.ArgumentParser(add_help=False)
     output.add_argument("--json", action="store_true", help="Print one JSON object and nothing else")
 
     parser = _Parser(prog="dos-win-mcp", description="Drive the signed-in Windows desktop over MCP.")
     parser.add_argument("--version", action="version", version=f"dos-win-mcp {__version__}")
-    parser.add_argument("--port", type=_port, default=DEFAULT_PORT, help=f"Guest loopback port (default {DEFAULT_PORT})")
+    parser.add_argument("--port", type=_port, default=port, help=f"Guest loopback port (default {port})")
     commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser, metavar="command")
     commands.add_parser("serve", parents=[common], help="Run the service in the signed-in desktop")
     commands.add_parser("attach", parents=[common], help="Relay MCP stdio to the service, starting it if needed")
@@ -54,6 +55,7 @@ def build_parser():
         command.add_argument("--timeout", type=float, default=60.0,
                              help="Seconds to wait for the service to answer (default 60)")
     service.add_parser("stop", parents=[common, output], help="Stop the service")
+    service.add_parser("remove", parents=[common, output], help="Stop the service and delete its scheduled task")
     autostart = service.add_parser("autostart", parents=[common, output],
                                    help="Start the service when you sign in, or not")
     autostart.add_argument("setting", choices=["on", "off", "status"])
@@ -95,6 +97,8 @@ def _service_command(options):
         return service.stop()
     if options.action == "restart":
         return service.restart(options.timeout)
+    if options.action == "remove":
+        return service.remove()
     return service.autostart(options.setting)
 
 

@@ -26,11 +26,38 @@ def token_path(port: int) -> Path:
     return state_dir() / f"control-{port}.token"
 
 
-def install_mode() -> str | None:
-    """The mode from the installer's record, or None for a pip install or an unreadable record."""
+def install_record() -> dict:
+    """The installer's record, `install.json`: `{"mode", "version", "app", "port"}`; {} for a pip install."""
     try:
         record = json.loads((state_dir() / "install.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        return None
-    mode = record.get("mode") if isinstance(record, dict) else None
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def install_mode() -> str | None:
+    """The mode from the installer's record, or None for a pip install or an unreadable record."""
+    mode = install_record().get("mode")
     return mode if isinstance(mode, str) else None
+
+
+def _inside(path: str, folder: str) -> bool:
+    try:
+        path, folder = (os.path.normcase(os.path.abspath(p)) for p in (path, folder))
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:  # Different drives.
+        return False
+
+
+def default_port(executable: str | None = None) -> int:
+    """The port of the installed service when this Python is the installer's, else 8765.
+
+    Setup's `/PORT` is recorded in `install.json`; the agent entries and the `dos-win-mcp` command
+    it installs then reach that port without naming it. A pip install keeps 8765.
+    """
+    record = install_record()
+    port, app = record.get("port"), record.get("app")
+    if (isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535
+            and isinstance(app, str) and app and _inside(executable or sys.executable, app)):
+        return port
+    return DEFAULT_PORT

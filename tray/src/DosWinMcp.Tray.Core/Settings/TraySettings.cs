@@ -15,7 +15,10 @@ public sealed record TraySettings
     /// <summary>The window has opened once (the first-run Agents rule has been applied).</summary>
     public bool FirstRunDone { get; init; }
 
-    /// <summary>The service's port, when not the default (no UI sets it; for a machine that runs it on another port).</summary>
+    /// <summary>
+    /// The service's port for a pip install on another port (no UI sets it). An installed copy uses the install record's
+    /// port instead (<see cref="InstallRecord.ResolvePort"/>).
+    /// </summary>
     public int? Port { get; init; }
 
     public int EffectivePort => Port is > 0 and < 65536 ? Port.Value : BackendJson.DefaultPort;
@@ -84,11 +87,22 @@ public sealed record TraySettings
 }
 
 /// <summary>
-/// <c>%LOCALAPPDATA%\dos-win-mcp\install.json</c>: <c>{"mode": "quiet"|"user", "version": "..."}</c>. Absent for a pip
-/// install. An optional <c>"app"</c> (the install folder) or <c>"python"</c> (the private python.exe) is honoured when present.
+/// <c>%LOCALAPPDATA%\dos-win-mcp\install.json</c>, written by the installer:
+/// <c>{"mode": "quiet"|"user", "version": "...", "app": "&lt;install folder&gt;", "port": 8765}</c>. Absent for a pip
+/// install. <see cref="Python"/> is <c>&lt;app&gt;\python\python.exe</c>; <see cref="Port"/> is the installed service's port.
 /// </summary>
-public sealed record InstallRecord(string Mode, string Version, string? Python)
+public sealed record InstallRecord(string Mode, string Version, string? Python, int? Port = null)
 {
+    /// <summary>
+    /// The service's port: the install record's, else (a pip install) tray.json's <c>port</c>, else 8765. The tray and
+    /// the CLI it runs use the same port.
+    /// </summary>
+    public static int ResolvePort(InstallRecord? record, TraySettings settings)
+    {
+        if (record?.Port is > 0 and < 65536) return record.Port.Value;
+        return settings.EffectivePort;
+    }
+
     public static InstallRecord? Read(string path)
     {
         try
@@ -104,9 +118,8 @@ public sealed record InstallRecord(string Mode, string Version, string? Python)
     public static InstallRecord? Parse(string text)
     {
         if (BackendJson.ParseObject(text) is not { } o) return null;
-        var python = BackendJson.Str(o, "python");
         var app = BackendJson.Str(o, "app");
-        if (python.Length == 0 && app.Length > 0) python = CliLocator.Join(app, "python", "python.exe");
-        return new InstallRecord(BackendJson.Str(o, "mode"), BackendJson.Str(o, "version"), python.Length > 0 ? python : null);
+        var python = app.Length > 0 ? CliLocator.Join(app, "python", "python.exe") : null;
+        return new InstallRecord(BackendJson.Str(o, "mode"), BackendJson.Str(o, "version"), python, BackendJson.Int(o, "port"));
     }
 }

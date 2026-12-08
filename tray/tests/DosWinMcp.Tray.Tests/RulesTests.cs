@@ -234,8 +234,22 @@ public class SettingsTests
     public void Install_record()
     {
         Assert.Equal(new InstallRecord("user", "0.3.0", null), InstallRecord.Parse("""{"mode": "user", "version": "0.3.0"}"""));
-        Assert.Equal(@"D:\x\python\python.exe", InstallRecord.Parse("""{"mode": "quiet", "version": "1", "app": "D:\\x"}""")!.Python);
+        // What setup writes.
+        var written = InstallRecord.Parse("""{"mode": "quiet", "version": "0.3.0", "app": "D:\\x", "port": 18765}""")!;
+        Assert.Equal(@"D:\x\python\python.exe", written.Python);
+        Assert.Equal(18765, written.Port);
         Assert.Null(InstallRecord.Parse("nope"));
+    }
+
+    [Fact]
+    public void Port_comes_from_the_install_record_then_tray_json_then_the_default()
+    {
+        var record = new InstallRecord("user", "0.3.0", null, 18765);
+        Assert.Equal(18765, InstallRecord.ResolvePort(record, new TraySettings { Port = 9001 }));
+        Assert.Equal(9001, InstallRecord.ResolvePort(null, new TraySettings { Port = 9001 }));
+        Assert.Equal(9001, InstallRecord.ResolvePort(record with { Port = null }, new TraySettings { Port = 9001 }));
+        Assert.Equal(8765, InstallRecord.ResolvePort(null, new TraySettings()));
+        Assert.Equal(8765, InstallRecord.ResolvePort(record with { Port = 70000 }, new TraySettings()));
     }
 
     [Theory]
