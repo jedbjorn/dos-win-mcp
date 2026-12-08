@@ -185,7 +185,7 @@ def build_server(runtime, port=8765, control=None):
         if client and runtime is None and ctx.method == "initialize":
             kept["client"] = {"name": client[0], "version": client[1]}
             known.set()
-        if client and control is not None:
+        if client and control is not None and ctx.method != "tools/call":  # A call is recorded as a call.
             control.seen(*client)
         token = current_client.set(client)
         try:

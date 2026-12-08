@@ -251,17 +251,22 @@ class TaskScheduler:
         self._service.Connect()
         self._folder = self._service.GetFolder("\\")
 
-    def _denied(self, exc):
+    @staticmethod
+    def _codes(exc):
+        """The HRESULTs of a COM error; through IDispatch the real one is in excepinfo."""
         codes = {exc.hresult}
         if exc.excepinfo and len(exc.excepinfo) > 5 and exc.excepinfo[5] is not None:
             codes.add(exc.excepinfo[5])
-        return self.ACCESS_DENIED in codes
+        return codes
+
+    def _denied(self, exc):
+        return self.ACCESS_DENIED in self._codes(exc)
 
     def get(self, name):
         try:
             task = self._folder.GetTask(name)
         except self._com_error as exc:
-            if exc.hresult in self.NOT_FOUND:
+            if self._codes(exc) & set(self.NOT_FOUND):
                 return None
             raise
         return {"xml": task.Xml, "state": self.STATES.get(task.State, "unknown"),
