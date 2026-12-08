@@ -100,6 +100,9 @@ const
   InstallerMutex = 'Global\dos-win-mcp-installer-';
   DefaultPort = '8765';
   TrayExe = 'dos-win-mcp-tray.exe';
+  { The tray's hidden window (TrayPaths.WindowName), which quits the tray on WM_CLOSE. }
+  TrayWindowName = 'dos-win-mcp tray';
+  WM_CLOSE = $0010;
 
 var
   ModePage: TInputOptionWizardPage;
@@ -422,11 +425,20 @@ var
   Args: String;
   Code, Tries: Integer;
   Mine: Boolean;
+  Wnd: HWND;
 begin
   Args := ProcessArgs(TrayExe, TrayPath, WasInMySession);
   if Args = '' then Exit;
-  Log('Closing the tray app:' + Args);
-  Exec(ExpandConstant('{sys}\taskkill.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  { WM_CLOSE to the tray's hidden window quits it at once. taskkill sends WM_CLOSE to the windows it
+    finds, and the main window only hides on WM_CLOSE, as it does for its close button. }
+  Wnd := FindWindowByWindowName(TrayWindowName);
+  if Wnd <> 0 then begin
+    Log('Closing the tray app: WM_CLOSE to its window.');
+    PostMessage(Wnd, WM_CLOSE, 0, 0);
+  end else begin
+    Log('Closing the tray app:' + Args);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
   for Tries := 1 to 20 do begin
     Sleep(250);
     if ProcessArgs(TrayExe, TrayPath, Mine) = '' then Exit;
