@@ -33,7 +33,7 @@ $env:DWM_ISCC = 'C:\dwm\inno\ISCC.exe'
 ./packaging/windows/build.ps1                 # or -SkipTray while tray/ does not exist
 ```
 
-The installer and its contents and requirements lists are written to `dist\`.
+The installer, its contents and requirements lists, and the package wheel it carries are written to `dist\`.
 
 ## Build on Linux
 
@@ -64,23 +64,34 @@ On Linux `fetch-inno` checks the download against GitHub's SHA-256 digest only; 
 
 Inno Setup embeds the uninstaller it wrote in the `uninstaller` phase only if the compiler and inputs are the same, so pack from the same stage with the same compiler. The private Python's own files are not ours and are not signed.
 
-## Continuous integration
+## Continuous integration and releases
 
-`.github/workflows/windows-installer.yml` builds on a GitHub-hosted `windows-latest` runner for every pull request and every `v*` tag. It installs the newest uv and Inno Setup 6.x, stages, packs, checks that the build is unsigned, installs and uninstalls it in quiet mode, and uploads `dist\` (installer, contents, requirements, `SHA256SUMS`) as the `dos-win-mcp-setup` artifact. It publishes nothing. Until `tray/` exists it builds without the tray app and says so; until the package has a `dos_win_mcp/__main__.py`, the install check accepts setup's exit code 9.
+`.github/workflows/windows-installer.yml` builds on a GitHub-hosted `windows-latest` runner. The reusable `_windows-installer.yml` does the build; its `sign` input decides whether it signs.
 
-### Turn on signing
+**Pull requests** build unsigned. The job installs the newest uv and Inno Setup 6.x, stages, packs, checks that the installer, the staged uninstaller and the tray files are unsigned, installs and uninstalls in quiet mode, writes `SHA256SUMS.txt`, and uploads `dist\` as the `dos-win-mcp-setup` artifact. It publishes nothing and gets no OIDC token. Until `tray/` exists it builds without the tray app and says so; until the package has `dos_win_mcp/__main__.py`, the install check accepts setup's exit code 9.
 
-Signing follows Render-it: Azure Artifact Signing through GitHub OIDC, only for `v*` tags, only in the `signing` environment. The steps are in `.github/workflows/_windows-installer.yml` and do nothing until the owner does the following in GitHub and Azure.
+**A pushed `v*` tag** is the only signing run: `sign` is `true` only when the event is a push of a `refs/tags/v*` ref. Branch pushes do not trigger the workflow, and there is no manual trigger. A tag push runs:
 
-1. Create the environment **signing** in the repository (**Settings > Environments**). Under deployment branches and tags, allow only tags matching `v*`. Add required reviewers if a person should approve each signing run.
-2. In Microsoft Entra ID, on the identity that signs Render-it (or a new app registration), add a federated credential: issuer `https://token.actions.githubusercontent.com`, subject `repo:jedbjorn/dos-win-mcp:environment:signing`, audience `api://AzureADTokenExchange`.
-3. Give that identity the **Artifact Signing Certificate Profile Signer** role on the Artifact Signing account or certificate profile, if it does not have it already.
-4. Add these variables, in the repository or in the `signing` environment, with the same values as Render-it if you use the same account and profile:
-   - `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`: the identity from step 2;
-   - `SIGNING_ENDPOINT`: the account's regional endpoint, such as `https://eus.codesigning.azure.net/`;
-   - `SIGNING_ACCOUNT`: the Artifact Signing account name;
-   - `SIGNING_PROFILE`: the certificate profile name.
-5. Add the repository variable `WINDOWS_SIGNING` with the value `enabled`. From then on a `v*` tag runs the signed job; pull requests stay unsigned and get no OIDC token.
-6. `verify-signatures.ps1` expects the signer **AnJ Arch-Tech LLC**, as Render-it does. If the certificate profile names someone else, pass `-Signer` in the workflow's "Verify signatures" step.
+1. **Check the tag.** The tag must be `v<version>` or `v<version>-rc.<n>`, where `<version>` is the `version` in `pyproject.toml`, and must point to a commit on `main`. A `-rc.<n>` tag makes a pre-release.
+2. **Build and sign** in the `signing` environment, with `id-token: write`. Before each signing step the job logs in to Azure with `azure/login` (the environment's `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`); `Azure/artifact-signing-action` then signs with `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`, a SHA-256 file digest, an RFC 3161 timestamp from `http://timestamp.acs.microsoft.com` (SHA-256) and the description "Designs/OS", as the sister apps do. In order:
+   - the tray's own `dos-win-mcp-tray.exe` and `DosWinMcp*.dll`, after staging (the .NET runtime, Python and the third-party wheels are not ours and are not signed);
+   - the Inno Setup uninstaller, written by a probe compile and signed before packing;
+   - `dos-win-mcp-setup.exe`, packed with the signed uninstaller.
+3. **Verify.** `verify-signatures.ps1` requires the installer, the staged uninstaller and every tray file above to be Valid, signed by AnJ Arch-Tech LLC, timestamped, SHA-256 and "Designs/OS". The quiet install then checks the installed `unins000.exe` and tray files the same way. A signed build without `tray/` or without the package CLI fails.
+4. **Checksums.** `SHA256SUMS.txt` is computed from the final signed bytes of `dos-win-mcp-setup.exe` and the wheel `dos_win_mcp-<version>-py3-none-any.whl` that the installer carries. `dist\` is uploaded as the `dos-win-mcp-setup-signed` artifact.
+5. **Publish.** Only if every step above passed, the release job downloads that artifact, checks that `SHA256SUMS.txt` lists exactly the installer and the wheel and that both hashes match, and creates the tag's GitHub release with those three files. Its notes come from `docs/releases/v<version>.md` if that file exists, otherwise GitHub generates them.
 
-If the repository limits which actions may run, allow `actions/checkout`, `actions/setup-dotnet`, `actions/upload-artifact`, `azure/login` and `Azure/artifact-signing-action`. The workflow takes the latest release within each action's major version.
+A failed tag run publishes nothing. Delete the tag, fix, and push it again.
+
+### Signing setup
+
+Already configured in GitHub and Azure; nothing in this repository holds a secret.
+
+- The repository environment **signing** admits deployments from tags matching `v*` only.
+- Its variables (not secrets) are `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`.
+- The shared signing app registration in Entra has a federated credential for the subject `repo:jedbjorn@267177294/dos-win-mcp@1483781084:environment:signing` (the immutable-subject format). Only a job in the `signing` environment can get a token, so pull requests and branches cannot sign.
+- The certificate names **AnJ Arch-Tech LLC**, which `verify-signatures.ps1` and `smoke-install.ps1` expect. Pass `-Signer` to both if that changes.
+
+If login fails with AADSTS70021 ("no matching federated identity record"), the job is not in the `signing` environment, the run is not from a `v*` tag, or the repository's OIDC subject format changed.
+
+If the repository limits which actions may run, allow `actions/checkout`, `actions/setup-dotnet`, `actions/upload-artifact`, `actions/download-artifact`, `azure/login` and `Azure/artifact-signing-action`. The workflow takes the latest release within each action's major version.

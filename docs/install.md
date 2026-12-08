@@ -8,6 +8,8 @@
 | `%LOCALAPPDATA%\dos-win-mcp` | Logs, settings, recordings and `install.json`. Kept across upgrades and, unless you choose otherwise, uninstalls |
 | Task Scheduler | The service, `dos-win-mcp-<your SID>-8765`, which runs in your desktop session |
 
+Download `dos-win-mcp-setup.exe` from the project's GitHub releases. A release's installer, its uninstaller and its tray app are signed by **AnJ Arch-Tech LLC** (Explorer: right-click the file > **Properties** > **Digital Signatures**), and the release's `SHA256SUMS.txt` lists the installer's SHA-256 (`Get-FileHash .\dos-win-mcp-setup.exe`). Builds from pull requests are unsigned.
+
 Installing from a pip install with `pip install .` (see the [quick start](../README.md#quick-start)) remains supported. Use one or the other on a machine.
 
 ## Choose a mode
