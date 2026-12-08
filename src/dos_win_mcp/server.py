@@ -1,25 +1,26 @@
 """Interactive desktop service and SSH stdio entry point."""
 from __future__ import annotations
 
-import argparse
 import asyncio
 import base64
 import json
-import os
 import socket
-import subprocess
 import sys
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
-from importlib.resources import as_file, files
-from pathlib import Path
+from importlib.resources import files
 from typing import Literal
 
+import anyio
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server import MCPServer
-from mcp.types import CallToolResult, ImageContent, TextContent
+from mcp.types import CallToolResult, ImageContent, Implementation, TextContent
 from pydantic import BaseModel, ConfigDict
 
+from . import __version__
+from .control import CLIENT_META, PAUSED_MESSAGE, Control, current_client, endpoint, summarize
+from .control import PATH as CONTROL_PATH
 from .runtime import Runtime
 
 Action = Literal["click", "double_click", "right_click", "middle_click", "hover", "scroll", "set_text",
@@ -46,12 +47,22 @@ emit.data(result.data)
 if result.frame is not None:
     emit.image(result.frame)
 """
+FAILED = {"failed", "timed_out", "unavailable", "cancelled"}
 API = "winmcp://reference/api"
 RUN = "winmcp://runs/{run_id}"
 VIDEO = "winmcp://recordings/{recording_id}"
+# How long `attach` waits for the service to come up. A first start can compile every module.
+ATTACH_START_SECONDS = 90
+HEARTBEAT_SECONDS = 60
+
+
+def _say(message):
+    if sys.stderr is not None:  # pythonw may have no stderr
+        print(message, file=sys.stderr, flush=True)
 
 
 def _ensure_desktop_service(port):
+    """Start the service through the same code path as `dos-win-mcp service start`, unless it is listening."""
     if sys.platform != "win32":
         return
 
@@ -63,34 +74,53 @@ def _ensure_desktop_service(port):
     except OSError as exc:
         raise RuntimeError(f"The desktop service check on port {port} failed with {exc}") from exc
 
-    windows = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-    powershell = windows / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-    with as_file(files("dos_win_mcp").joinpath("start-desktop.ps1")) as script:
-        try:
-            subprocess.run(
-                [str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-                 "-File", str(script), "-Python", sys.executable, "-Port", str(port)],
-                stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=subprocess.STDOUT,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=30, check=True,
-            )
-        except subprocess.CalledProcessError as exc:
-            raise RuntimeError(f"Desktop startup failed on port {port} (PowerShell exit {exc.returncode})") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"Desktop startup timed out on port {port}") from exc
-        except OSError as exc:
-            raise RuntimeError(f"Could not launch Windows PowerShell ({exc})") from exc
+    from .service import Service, ServiceError
+
+    try:
+        status = Service.for_windows(port).start(timeout=ATTACH_START_SECONDS)
+    except ServiceError as exc:
+        raise RuntimeError(f"Desktop startup failed on port {port}: {exc.message}") from exc
+    _say(f"Desktop MCP is ready at http://127.0.0.1:{port}/mcp. Task '{status['task']}'. Log '{status['log']}'.")
 
 
 @asynccontextmanager
-async def connect(port):
+async def connect(port, client_info=None):
     async with streamable_http_client(f"http://127.0.0.1:{port}/mcp") as streams:
-        async with ClientSession(*streams[:2]) as session:
+        async with ClientSession(*streams[:2], client_info=client_info or Implementation(
+                name="dos-win-mcp-attach", version=__version__)) as session:
             await session.initialize()
             yield session
 
 
-def build_server(runtime, port=8765):
+def _client_from(ctx):
+    """(name, version) of the app behind a request: its handshake, the relay's stamp, or the 2026 envelope."""
+    params = ctx.params if isinstance(ctx.params, Mapping) else {}
+    if ctx.method == "initialize":
+        info = params.get("clientInfo")
+    else:
+        meta = params.get("_meta")
+        info = meta.get(CLIENT_META) if isinstance(meta, Mapping) else None
+        if not isinstance(info, Mapping):
+            known = getattr(getattr(ctx, "session", None), "client_params", None)
+            info = known.client_info.model_dump() if known is not None else None
+    if isinstance(info, Mapping) and isinstance(info.get("name"), str) and info["name"]:
+        version = info.get("version")
+        return info["name"], version if isinstance(version, str) else ""
+    return None
+
+
+def build_server(runtime, port=8765, control=None):
+    """The MCP server: run calls on this desktop (`runtime`), or relay them to the service on `port`.
+
+    `control`, in the service, receives the activity record and adds the control interface's routes.
+    """
     kept = {}
+    known = anyio.Event()  # Set when the relayed app has introduced itself.
+
+    def stamp():
+        """The relayed app's name and version, for the service to see."""
+        client = kept.get("client")
+        return {"meta": {CLIENT_META: client}} if client else {}
 
     @asynccontextmanager
     async def lifespan(_):
@@ -101,9 +131,24 @@ def build_server(runtime, port=8765):
         async with connect(port) as session:
             kept["session"] = session
             try:
-                yield
+                async with anyio.create_task_group() as group:
+                    group.start_soon(heartbeat)
+                    try:
+                        yield
+                    finally:
+                        group.cancel_scope.cancel()
             finally:
                 kept.clear()
+
+    async def heartbeat():
+        """Tell the service which app this relay serves as soon as it is known, and again every minute."""
+        await known.wait()
+        while True:
+            try:
+                await relay(lambda session: session.send_ping(meta={CLIENT_META: kept["client"]}))
+            except Exception:
+                pass  # The next call reconnects; the service may be restarting.
+            await anyio.sleep(HEARTBEAT_SECONDS)
 
     async def relay(call):
         """Send a call to the desktop service over the kept session.
@@ -118,10 +163,10 @@ def build_server(runtime, port=8765):
         try:
             return await call(session)
         except Exception:
-            kept.clear()
+            kept.pop("session", None)
             raise
 
-    mcp = MCPServer("dos-win-mcp", lifespan=lifespan, instructions=(
+    mcp = MCPServer("dos-win-mcp", version=__version__, lifespan=lifespan, instructions=(
         "Use observe to see the desktop or one window, and act to do one thing to a numbered control, "
         "or several in one call with steps when you already know the next inputs. "
         "Use wait, or act with until, when something has to load, open, close or finish: the reply says "
@@ -131,6 +176,48 @@ def build_server(runtime, port=8765):
         "Read winmcp://reference/api for signatures."
     ))
 
+    async def identify(ctx, call_next):
+        """Note which app sent the request: in the service for activity, in the relay to pass it on."""
+        try:
+            client = _client_from(ctx)
+        except Exception:
+            client = None
+        if client and runtime is None and ctx.method == "initialize":
+            kept["client"] = {"name": client[0], "version": client[1]}
+            known.set()
+        if client and control is not None:
+            control.seen(*client)
+        token = current_client.set(client)
+        try:
+            return await call_next(ctx)
+        finally:
+            current_client.reset(token)
+
+    mcp.middleware.append(identify)
+    if control is not None:
+        mcp.custom_route(CONTROL_PATH, methods=["GET", "POST"])(endpoint(control))
+
+    async def tracked(tool, arguments, call):
+        """Run a tool call unless the user paused the service, and keep a private record of it."""
+        if control is None:
+            result, _ = await call()
+            return result
+        client = current_client.get()
+        name = client[0] if client else "unknown"
+        if client:
+            control.seen(*client, call=True)
+        seq = control.begin(tool, name)
+        if control.paused:
+            control.end(seq, tool, name, summarize(tool, arguments) + ", refused while paused", False)
+            return CallToolResult(content=[TextContent(type="text", text=PAUSED_MESSAGE)], is_error=True)
+        result, data, ok = None, None, False
+        try:
+            result, data = await call()
+            ok = not result.is_error
+            return result
+        finally:
+            control.end(seq, tool, name, summarize(tool, arguments, data), ok)
+
     async def look(verb, arguments, timeout_ms, run_id=None, extra_ms=0):
         """Run observe, act or wait as a journaled script and return a compact result with its image.
 
@@ -139,7 +226,11 @@ def build_server(runtime, port=8765):
         arguments = {key: value for key, value in arguments.items() if value is not None}
         if runtime is None:
             return await relay(lambda session: session.call_tool(
-                verb, {"timeout_ms": timeout_ms, **arguments, **({"run_id": run_id} if run_id else {})}))
+                verb, {"timeout_ms": timeout_ms, **arguments, **({"run_id": run_id} if run_id else {})},
+                **stamp()))
+        return await tracked(verb, arguments, lambda: run_look(verb, arguments, timeout_ms, run_id, extra_ms))
+
+    async def run_look(verb, arguments, timeout_ms, run_id, extra_ms):
         run = await asyncio.to_thread(runtime.execute, LOOK.format(verb=verb), arguments,
                                       timeout_ms + extra_ms, run_id)
         brief = {"run_id": run["run_id"], "state": run["state"], "elapsed_ms": run["elapsed_ms"],
@@ -153,7 +244,7 @@ def build_server(runtime, port=8765):
             data = await asyncio.to_thread(runtime.image, image["blob_ref"])
             content.append(ImageContent(type="image", mime_type="image/png",
                                         data=base64.b64encode(data).decode("ascii")))
-        return CallToolResult(content=content, is_error=run["state"] in {"failed", "timed_out", "unavailable"})
+        return CallToolResult(content=content, is_error=run["state"] in FAILED), brief
 
     @mcp.resource(API, mime_type="text/markdown")
     def reference() -> str:
@@ -183,7 +274,10 @@ def build_server(runtime, port=8765):
         if runtime is None:
             return await relay(lambda session: session.call_tool("execute_script", {
                 "source": source, "args": args or {}, "timeout_ms": timeout_ms, "run_id": run_id,
-            }))
+            }, **stamp()))
+        return await tracked("execute_script", {}, lambda: run_script(source, args, timeout_ms, run_id))
+
+    async def run_script(source, args, timeout_ms, run_id):
         # A transport cancellation may drop this await. The worker and its journal live
         # in the interactive service until completion or the caller's deadline.
         run = await asyncio.to_thread(runtime.execute, source, args or {}, timeout_ms, run_id)
@@ -192,7 +286,7 @@ def build_server(runtime, port=8765):
             data = await asyncio.to_thread(runtime.image, image["blob_ref"])
             content.append(ImageContent(type="image", mime_type="image/png",
                                         data=base64.b64encode(data).decode("ascii")))
-        return CallToolResult(content=content, is_error=run["state"] in {"failed", "timed_out", "unavailable"})
+        return CallToolResult(content=content, is_error=run["state"] in FAILED), None
 
     @mcp.tool(description=(
         "Look at the Windows desktop. With no window: the open windows and their refs. With a window ref: "
@@ -268,28 +362,65 @@ def build_server(runtime, port=8765):
     return mcp
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["serve", "attach"], help=(
-        "serve runs in the signed-in desktop. attach relays MCP stdio from SSH to that desktop."
-    ))
-    parser.add_argument("--port", type=int, default=8765, help="Guest loopback port (default 8765)")
-    options = parser.parse_args()
-    if options.mode == "attach":
-        if not 1 <= options.port <= 65535:
-            parser.error("--port must be between 1 and 65535 for attach")
-        try:
-            _ensure_desktop_service(options.port)
-        except RuntimeError as exc:
-            raise SystemExit(str(exc)) from exc
-        build_server(None, options.port).run("stdio")
+def attach(port):
+    """Relay MCP stdio to the desktop service on `port`, starting it first if nothing listens there."""
+    try:
+        _ensure_desktop_service(port)
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from exc
+    build_server(None, port).run("stdio")
+
+
+def _bind(port):
+    """Take the port before anything is written, so a second service cannot replace the first one's token."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if sys.platform == "win32":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
     else:
-        runtime = Runtime()
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("127.0.0.1", port))
+    except OSError as exc:
+        sock.close()
+        raise SystemExit(f"Port {port} is already in use ({exc}). Is dos-win-mcp already running?") from exc
+    return sock
+
+
+def serve(port, runtime=None):
+    """Serve MCP and the control interface on 127.0.0.1:`port` until stopped."""
+    import uvicorn
+
+    sock = _bind(port)
+    try:
+        runtime = runtime if runtime is not None else Runtime()
         try:
-            build_server(runtime).run("streamable-http", host="127.0.0.1", port=options.port,
-                                      stateless_http=True, json_response=True)
+            control = Control(port, runtime)
+            mcp = build_server(runtime, port, control)
+            app = mcp.streamable_http_app(stateless_http=True, json_response=True, host="127.0.0.1")
+            server = uvicorn.Server(uvicorn.Config(app, log_level=mcp.settings.log_level.lower(),
+                                                   timeout_graceful_shutdown=5))
+
+            def shutdown():
+                runtime.cancel()
+                server.should_exit = True
+
+            control.shutdown = shutdown
+            control.write_token()
+            try:
+                anyio.run(server.serve, [sock])
+            finally:
+                control.remove_token()
         finally:
             runtime.close()
+    finally:
+        sock.close()
+
+
+def main():
+    """The `dos-win-mcp` command. The task bootstrap of 0.2.0 imports this name, so it stays here."""
+    from .cli import main as cli_main
+
+    cli_main()
 
 
 if __name__ == "__main__":
