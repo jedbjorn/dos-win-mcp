@@ -122,8 +122,13 @@ def stage_python(stage: Path, work: Path, forced: str | None) -> str:
     common = ["--target", site, "--python-platform", PLATFORM, "--python-version", version,
               "--no-deps", "--link-mode", "copy"]
     run(uv(), "pip", "install", *common, "--only-binary", ":all:", "--require-hashes", "-r", lock)
+    # Build from a copy: setuptools writes build/ and *.egg-info beside the sources.
+    source = work / "source"
+    shutil.copytree(ROOT / "src", source / "src",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
+    shutil.copyfile(ROOT / "pyproject.toml", source / "pyproject.toml")
     wheels = work / "wheel"
-    run(uv(), "build", "--wheel", "--out-dir", wheels, ROOT)
+    run(uv(), "build", "--wheel", "--out-dir", wheels, source)
     wheel = next(wheels.glob("dos_win_mcp-*.whl"))
     run(uv(), "pip", "install", *common, wheel)
     # --target writes console scripts for the build platform; the installer uses -m instead.
