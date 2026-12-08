@@ -8,10 +8,13 @@ Push-Location -LiteralPath $Dist
 try {
     $files = @(Get-Item -LiteralPath dos-win-mcp-setup.exe) + @(Get-ChildItem -File -Filter 'dos_win_mcp-*.whl')
     if ($files.Count -ne 2) { throw "Expected the installer and one wheel, found: $($files.Name -join ', ')" }
-    $files | Sort-Object Name | ForEach-Object {
+    $lines = @($files | Sort-Object Name | ForEach-Object {
         '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-    } | Set-Content -LiteralPath SHA256SUMS.txt -Encoding ascii
-    Get-Content SHA256SUMS.txt
+    })
+    # LF line endings: `sha256sum -c` reads a CR as part of the file name.
+    $path = Join-Path (Get-Location).ProviderPath 'SHA256SUMS.txt'
+    [IO.File]::WriteAllText($path, (($lines -join "`n") + "`n"), [Text.Encoding]::ASCII)
+    Get-Content -LiteralPath $path
 } finally {
     Pop-Location
 }
