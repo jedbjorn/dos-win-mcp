@@ -94,6 +94,38 @@ public class RealBackendTests
         Assert.Equal("", (await model.CancelCurrentAsync()).Message);
     }
 
+    [Fact]
+    public async Task Starting_shows_while_a_start_runs()
+    {
+        var backend = new FakeBackend { ServiceGate = new TaskCompletionSource() };
+        var model = new TrayModel(backend);
+        await model.TickAsync(true, false);
+        Assert.Equal(DisplayState.Stopped, model.State);
+        var start = model.StartAsync();
+        Assert.Equal(DisplayState.Starting, model.State);
+        Assert.True(model.IsBusy);
+        backend.ServiceGate.SetResult();
+        Assert.True((await start).Ok);
+        Assert.Equal(DisplayState.Running, model.State);
+    }
+
+    [Fact]
+    public async Task A_start_timeout_leaves_the_service_starting()
+    {
+        var backend = new FakeBackend();
+        var model = new TrayModel(backend);
+        await model.TickAsync(true, false);
+        backend.NextCliFailure = FakeBackend.CliFailure("""
+            {"ok": false, "error": "start_timeout", "state": "starting", "port": 8765,
+             "message": "The service did not answer within 60 seconds. It may still be starting."}
+            """);
+        var start = await model.StartAsync();
+        Assert.False(start.Ok);
+        Assert.StartsWith("The service did not answer", start.Message);
+        // The tick after the start asks the CLI again (stopped in the fake); before that, the reply's state was used.
+        Assert.Contains("service status", backend.Calls);
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

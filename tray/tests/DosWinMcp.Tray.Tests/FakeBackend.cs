@@ -67,7 +67,16 @@ public sealed class FakeBackend : IBackend
     public Task<BackendResult<ServiceStatus>> ServiceStatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(CliProblem<ServiceStatus>("service status") ?? BackendResult<ServiceStatus>.Success(Status()));
 
-    public Task<BackendResult<ServiceActionResult>> ServiceAsync(ServiceVerb verb, CancellationToken cancellationToken = default)
+    /// <summary>When set, service start/stop/restart wait for it (to look at the model while a start runs).</summary>
+    public TaskCompletionSource? ServiceGate { get; set; }
+
+    public async Task<BackendResult<ServiceActionResult>> ServiceAsync(ServiceVerb verb, CancellationToken cancellationToken = default)
+    {
+        if (ServiceGate is { } gate) await gate.Task;
+        return await ServiceNowAsync(verb);
+    }
+
+    private Task<BackendResult<ServiceActionResult>> ServiceNowAsync(ServiceVerb verb)
     {
         if (CliProblem<ServiceActionResult>("service " + verb.ToString().ToLowerInvariant()) is { } problem) return Task.FromResult(problem);
         State = verb == ServiceVerb.Stop ? ServiceState.Stopped : ServiceState.Running;

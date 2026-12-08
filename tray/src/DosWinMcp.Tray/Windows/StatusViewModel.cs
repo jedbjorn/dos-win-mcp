@@ -145,7 +145,7 @@ internal sealed class StatusViewModel : ObservableObject
     {
         var model = _host.Model;
         var snapshot = model.Snapshot;
-        var state = snapshot.State;
+        var state = model.State;
         var now = DateTimeOffset.UtcNow;
 
         Headline = StatusRules.Headline(state);

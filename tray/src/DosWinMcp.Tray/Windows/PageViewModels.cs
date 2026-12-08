@@ -97,10 +97,12 @@ internal sealed class AgentRowViewModel : ObservableObject
     public bool IsWorking => _working;
 
     public string NoteText => _note?.Message ?? "";
-    public bool HasNote => _note is not null && _note.Message.Length > 0;
+    /// <summary>A done action's note is left out when the line above already says it (the restart hint).</summary>
+    public bool HasNote => _note is { Message.Length: > 0 } note && !(note.Ok && Hint.Contains(note.Message.Trim(), StringComparison.Ordinal));
     public bool NoteIsError => _note is { Ok: false };
-    public IReadOnlyList<string> ManualSteps => _note?.ManualSteps ?? [];
-    public bool HasManualSteps => ManualSteps.Count > 0;
+    /// <summary>The steps to do by hand, numbered ("1. Open Registry Editor ...").</summary>
+    public IReadOnlyList<string> ManualSteps => (_note?.ManualSteps ?? []).Select((step, i) => (i + 1).ToString(System.Globalization.CultureInfo.CurrentCulture) + ". " + step).ToList();
+    public bool HasManualSteps => _note?.ManualSteps.Count > 0;
 
     public string CopiedText { get => _copied; set { if (SetField(ref _copied, value)) OnPropertyChanged(nameof(HasCopiedText)); } }
     public bool HasCopiedText => _copied.Length > 0;

@@ -444,7 +444,7 @@ internal sealed class TrayHost : ITrayHost, IDisposable
     internal TrayMenuActions MenuActions()
     {
         var snapshot = _model?.Snapshot ?? TraySnapshot.Initial;
-        var entries = TrayMenuModel.Entries(snapshot.State, live: snapshot.Live is not null, paused: snapshot.Live?.Paused == true,
+        var entries = TrayMenuModel.Entries(_model?.State ?? snapshot.State, live: snapshot.Live is not null, paused: snapshot.Live?.Paused == true,
             callInProgress: snapshot.Live?.Current is not null, busy: _model?.IsBusy == true);
         return new TrayMenuActions(
             entries,

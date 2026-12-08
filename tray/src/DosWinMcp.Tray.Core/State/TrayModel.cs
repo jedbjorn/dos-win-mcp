@@ -46,7 +46,10 @@ public sealed class TrayModel
 
     public TraySnapshot Snapshot { get; private set; } = TraySnapshot.Initial;
 
-    public DisplayState State => Snapshot.State;
+    /// <summary>The state to show: the snapshot's, except Starting while a start the user asked for runs and the service is not up yet.</summary>
+    public DisplayState State => _starting && !StatusRules.IsUp(Snapshot.State) ? DisplayState.Starting : Snapshot.State;
+
+    private bool _starting;
 
     /// <summary>The recent calls, oldest first (only filled while the window asks for them).</summary>
     public IReadOnlyList<ActivityEvent> Activity => _activity;
@@ -181,6 +184,7 @@ public sealed class TrayModel
     private async Task<ActionOutcome> LifecycleAsync(ServiceVerb verb, string busyText, CancellationToken cancellationToken)
     {
         if (_busy) return ActionOutcome.Failed(TrayStrings.Busy_AlreadyWorking);
+        _starting = verb == ServiceVerb.Start;
         SetBusy(true, busyText);
         try
         {
@@ -188,9 +192,13 @@ public sealed class TrayModel
             var result = await _backend.ServiceAsync(verb, cancellationToken);
             if (result.Ok && result.Value!.Status is { } status)
                 Snapshot = Snapshot with { Service = status, ServiceError = null, ServiceCheckedAt = _clock.GetUtcNow() };
+            // start_timeout comes with "state": "starting": the service may still come up; show that until it does.
+            if (!result.Ok && result.Error!.Reply is { } reply && BackendJson.Str(reply, "state").Length > 0)
+                Snapshot = Snapshot with { Service = BackendJson.ServiceStatus(reply), ServiceCheckedAt = _clock.GetUtcNow() };
             if (!result.Ok && result.Error!.Kind == BackendErrorKind.NotInstalled)
                 Snapshot = Snapshot with { Service = null, ServiceError = result.Error, ServiceCheckedAt = _clock.GetUtcNow() };
             RequestServiceCheck();
+            _starting = false;
             SetBusy(false, "");
             await TickAsync(windowVisible: true, wantActivity: false, cancellationToken);
             if (result.Ok) return ActionOutcome.Done(result.Value!.Message);
@@ -199,6 +207,7 @@ public sealed class TrayModel
         }
         finally
         {
+            _starting = false;
             SetBusy(false, "");
         }
     }
