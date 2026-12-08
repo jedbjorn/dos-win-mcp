@@ -59,6 +59,8 @@ class Runtime:
         self.check_desktop = check_desktop
         self._gate = threading.Lock()
         self._desktop_in_use = False
+        self._running = None  # (run_id, process) of the run in progress
+        self._cancelled = set()
         db = Store(self.path)
         try:
             db.db.executescript("""
@@ -115,6 +117,30 @@ class Runtime:
             self._waiting.wait()
         shutdown(self.path.parent)
         self._directory.cleanup()
+
+    def cancel(self):
+        """Stop the run in progress, if any, and return its id."""
+        with self._gate:
+            running = self._running
+            if running is None:
+                return None
+            run_id, process = running
+            self._cancelled.add(run_id)
+        try:
+            process.kill()
+        except OSError:
+            pass
+        return run_id
+
+    def recording_active(self):
+        """Whether a recording of this session is starting, recording or finalizing."""
+        for status in (self.path.parent / "recordings").glob("*/status.json"):
+            try:
+                if json.loads(status.read_text(encoding="utf-8")).get("state") in {"starting", "recording", "finalizing"}:
+                    return True
+            except (OSError, ValueError):
+                continue
+        return False
 
     def video(self, recording_id):
         from .recording import read_status
@@ -180,6 +206,8 @@ class Runtime:
             error = None
             try:
                 with self._worker(run_id) as process:
+                    with self._gate:
+                        self._running = (run_id, process)
                     try:
                         process.wait(timeout=max(0, timeout_ms / 1000 - (time.monotonic() - started)))
                     except subprocess.TimeoutExpired:
@@ -190,6 +218,13 @@ class Runtime:
                     else:
                         state = "failed"
                         error = {"type": "WorkerExit", "message": f"Worker exited with code {process.returncode}"}
+                    finally:
+                        with self._gate:
+                            self._running = None
+                            if run_id in self._cancelled:
+                                self._cancelled.discard(run_id)
+                                state = "cancelled"
+                                error = {"type": "Cancelled", "message": "The user stopped this run from dos-win-mcp."}
             except OSError as exc:
                 state, error = "failed", {"type": type(exc).__name__, "message": str(exc)}
             # A script can finish just as its deadline fires. Prefer its committed result.
