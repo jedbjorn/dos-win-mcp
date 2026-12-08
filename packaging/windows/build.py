@@ -130,6 +130,14 @@ def stage_python(stage: Path, work: Path, forced: str | None) -> str:
     shutil.rmtree(site / "bin", ignore_errors=True)
     if not (site / "dos_win_mcp" / "__init__.py").is_file():
         raise BuildError("The staged Python has no dos_win_mcp package.")
+    # The app runs with -B, so it never writes bytecode. Ship it instead, or every start compiles
+    # mcp, pydantic and the rest again. A .pyc depends only on the Python minor, so a host CPython
+    # of the same version compiles it on any OS; unchecked-hash pycs ignore file times, and an
+    # upgrade replaces the whole folder.
+    done = run(uv(), "run", "--no-project", "--python", version, "python", "-m", "compileall", "-q",
+               "-j", "0", "--invalidation-mode", "unchecked-hash", site, check=False)
+    if done.returncode:
+        print("compileall could not compile some files (their sources still run); continuing.")
     shutil.copyfile(lock, stage / "requirements.txt")
     return version
 
