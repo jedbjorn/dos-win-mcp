@@ -191,9 +191,19 @@ begin
 end;
 
 { A 0.2.0 pip install keeps its venv in the state folder and its service on the default port. }
+{ Whether an earlier run of setup already made the 0.2.0 venv forward to an install. }
+function VenvForwarded: Boolean;
+var
+  Head: AnsiString;
+begin
+  Result := LoadStringFromFile(OldVenv + '\Lib\site-packages\dos_win_mcp\server.py', Head) and
+    (Pos('# dos-win-mcp: forwarder written by setup', String(Head)) = 1);
+end;
+
+{ A 0.2.0 pip install whose service this setup moves here. }
 function Migrating: Boolean;
 begin
-  Result := (Port = DefaultPort) and FileExists(OldVenv + '\Scripts\pythonw.exe');
+  Result := (Port = DefaultPort) and FileExists(OldVenv + '\Scripts\pythonw.exe') and not VenvForwarded;
 end;
 
 procedure AddError(Text: String);
@@ -726,6 +736,11 @@ begin
   if Msg <> '' then AddError(Msg);
   Msg := RunCli(ServiceArgs('start'), Reply);
   if Msg <> '' then StartFailed(Msg);
+  { A retired 0.2.0 venv forwards to this install's Python, which may have moved (/DIR). }
+  if VenvForwarded then begin
+    Msg := RunCli('legacy forward', Reply);
+    if Msg <> '' then AddError('Could not point dos-win-mcp 0.2.0 in ' + OldVenv + ' at this install: ' + Msg);
+  end;
 end;
 
 { ---- Setup events ---- }

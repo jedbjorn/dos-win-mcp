@@ -67,3 +67,10 @@ def test_the_cli_reports_json(venv, capsys):
     with pytest.raises(SystemExit) as exit_:
         cli.main(["legacy", "status", "--venv", str(venv), "--json"])
     assert exit_.value.code == 0 and '"state": "active"' in capsys.readouterr().out
+
+
+def test_setup_recognises_the_forwarder_by_the_same_marker():
+    from pathlib import Path
+
+    setup = (Path(__file__).parents[1] / "packaging" / "windows" / "setup.iss").read_text(encoding="utf-8")
+    assert f"Pos('{legacy.MARKER}'" in setup
