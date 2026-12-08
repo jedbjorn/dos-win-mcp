@@ -1,0 +1,9 @@
+<!-- dos-win-mcp's own, made the way rst-c makes its tray icon (installer/branding/rst-tray.svg): a bold letter tile
+     with a light rim for dark taskbars; paths, not fonts; designed on the notification area's 16 px grid.
+     Running: the brand blue (RST's accent, #2F6AD0). Also the app icon (dos-win-mcp.svg). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <rect x="0.5" y="0.5" width="15" height="15" rx="3" fill="#2F6AD0" stroke="#D8E3F7"/>
+  <path fill="white" fill-rule="evenodd"
+        d="M4 3H8Q12.5 3 12.5 8Q12.5 13 8 13H4Z
+           M6.5 5.3V10.7H7.9Q10 10.7 10 8Q10 5.3 7.9 5.3Z"/>
+</svg>

@@ -106,6 +106,22 @@ emit.data("released")
             self.assertEqual(completed["state"], "completed", completed)
             self.assertEqual(completed["data"], ["released"])
 
+    def test_cancel_stops_the_run_in_progress_and_the_next_run_proceeds(self):
+        self.assertIsNone(self.runtime.cancel())
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            run_id = str(uuid4())
+            active = executor.submit(self.runtime.execute, "emit.data('started')\nimport time\ntime.sleep(60)",
+                                     {}, 30_000, run_id=run_id)
+            deadline = monotonic() + 8
+            while self.runtime._running is None and monotonic() < deadline:
+                sleep(0.01)
+            sleep(0.3)
+            self.assertEqual(self.runtime.cancel(), run_id)
+            run = active.result(timeout=10)
+        self.assertEqual(run["state"], "cancelled", run)
+        self.assertEqual(run["error"]["type"], "Cancelled")
+        self.assertEqual(self.runtime.execute("emit.data('next')", {}, 5_000)["state"], "completed")
+
     def test_same_run_id_does_not_repeat_input(self):
         source = """\
 from pathlib import Path

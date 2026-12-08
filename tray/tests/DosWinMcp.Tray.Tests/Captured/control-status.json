@@ -1,0 +1,1 @@
+{"ok":true,"version":"0.3.0","port":8765,"pid":4844,"started_at":1796743364.9401908,"paused":false,"elevated":true,"user":"MACHINE\\name","sessions":[{"client":"mcp","client_version":"0.1.0","connected_at":1796743566.5155983,"last_call_at":1796743365.6738157,"last_seen":1796743566.5155983}],"current":null,"recording":false}

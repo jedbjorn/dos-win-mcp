@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The tray's logic with no UI and no Windows dependency: the backend's JSON shapes, running the Python CLI,
+    the control interface client, the state and polling decisions, the settings and the strings. Plain
+    $(TrayNet), so the tests run on Linux.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>$(TrayNet)</TargetFramework>
+    <RootNamespace>DosWinMcp.Tray</RootNamespace>
+    <AssemblyName>DosWinMcp.Tray.Core</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DosWinMcp.Tray.Tests" />
+  </ItemGroup>
+
+</Project>

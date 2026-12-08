@@ -1,0 +1,579 @@
+// Adapted from rst-c src/RST.Tray/TrayHost.cs, same owner.
+// Changes: RST's update checks, installs, self-update, add-ins, health and activity fold are gone. What stays is RST's
+// shape: the icon and the show signal first, then settings and theme, then the window unless --startup; the window
+// built lazily, rebuilt on a theme change and released when closed; the quit paths (menu, WM_CLOSE from an installer,
+// sign-out) and the icon's add retries. New for dos-win-mcp: the backend (TrayModel, AgentsModel) polled on a
+// DispatcherTimer whose every call is asynchronous, the icon that shows the service's state, the menu's service
+// actions, and Quit asking whether to stop the service too.
+
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Threading;
+using DosWinMcp.Tray.Backend;
+using DosWinMcp.Tray.Dialogs;
+using DosWinMcp.Tray.Menu;
+using DosWinMcp.Tray.Resources;
+using DosWinMcp.Tray.Settings;
+using DosWinMcp.Tray.Shell;
+using DosWinMcp.Tray.State;
+using DosWinMcp.Tray.Theming;
+using DosWinMcp.Tray.Windows;
+
+namespace DosWinMcp.Tray;
+
+internal sealed class TrayHost : ITrayHost, IDisposable
+{
+    public const string QuitDialogId = "TrayQuitDialog";
+
+    private static readonly TimeSpan[] IconRetries =
+        [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(60)];
+
+    private readonly TrayArguments _args;
+    private readonly SingleInstance _instance;
+    private readonly Dispatcher _dispatcher;
+    private TraySettings _settings = new();
+    private DosWinMcpBackend? _backend;
+    private TrayModel? _model;
+    private AgentsModel? _agents;
+    private DispatcherTimer? _timer;
+    private TrayIcon? _icon;
+    private IconState? _shownIcon;
+    private string _shownTooltip = "";
+    private TrayWindow? _window;
+    private TrayPage _page = TrayPage.Status;
+    private bool _quitting;
+    private int _iconFailures;
+    private DispatcherTimer? _iconRetry;
+    private string? _cliSource;
+    private bool? _trayAtSignIn;
+
+    public TrayHost(TrayArguments args, SingleInstance instance)
+    {
+        _args = args ?? throw new ArgumentNullException(nameof(args));
+        _instance = instance ?? throw new ArgumentNullException(nameof(instance));
+        _dispatcher = Dispatcher.CurrentDispatcher;
+    }
+
+    /// <summary>Why the tray ended, for the exit log line.</summary>
+    public string ExitReason { get; private set; } = "dispatcher stopped";
+
+    // ----- ITrayHost -----
+
+    public TrayModel Model => _model ?? throw new InvalidOperationException("the backend did not start");
+
+    public AgentsModel Agents => _agents ?? throw new InvalidOperationException("the backend did not start");
+
+    public TrayThemeChoice ThemeChoice => _settings.Theme;
+
+    public bool? TrayAtSignIn => _trayAtSignIn ??= WindowsState.TrayAtSignIn();
+
+    public string AppVersion { get; } = CurrentVersion();
+
+    public string LogFolder
+    {
+        get
+        {
+            var log = _model?.Snapshot.Service?.Log;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(log) && Path.GetDirectoryName(log) is { Length: > 0 } dir) return dir;
+            }
+            catch (ArgumentException)
+            {
+                // A path Windows would not accept: fall back to the state folder.
+            }
+            return TrayPaths.StateDir;
+        }
+    }
+
+    public bool SetTheme(TrayThemeChoice choice)
+    {
+        var updated = _settings with { Theme = choice };
+        if (!updated.Write(TrayPaths.SettingsFile, m => Log.Warning("{Message}", m))) return false;
+        _settings = updated;
+        Log.Information("theme set to {Choice}", choice);
+        _dispatcher.BeginInvoke(() => ReapplyTheme(force: false));
+        return true;
+    }
+
+    public bool SetTrayAtSignIn(bool on)
+    {
+        if (!WindowsState.SetTrayAtSignIn(on)) return false;
+        _trayAtSignIn = on;
+        return true;
+    }
+
+    public void OpenLogFolder()
+    {
+        var folder = LogFolder;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { folder }, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "could not open the log folder {Folder}", folder);
+        }
+    }
+
+    public bool CopyToClipboard(string text)
+    {
+        // The clipboard may be held by another app for a moment: a few tries.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                Clipboard.SetText(text);
+                return true;
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                Thread.Sleep(50);
+            }
+        }
+        Log.Warning("could not copy to the clipboard");
+        return false;
+    }
+
+    // ----- start -----
+
+    /// <summary>
+    /// Starts the tray: the icon and the show signal first, so a tray that runs can always be seen and found by a
+    /// second launch; then the settings and theme, the backend, and the window (unless --startup). A later step that
+    /// fails is logged and the tray runs without it; when the icon cannot be made at all the tray ends.
+    /// </summary>
+    public void Start()
+    {
+        Log.Information("dos-win-mcp tray {Version} starting (pid {Pid}, {Mode}), {Runtime}",
+            AppVersion, Environment.ProcessId, _args.StartHidden ? "--startup, hidden" : "window", System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
+        try
+        {
+            StartIcon();
+        }
+        catch (Exception ex)
+        {
+            Log.Fatal(ex, "the tray icon could not be made; exiting");
+            ExitReason = "could not start: icon";
+            _quitting = true;
+            Application.Current?.Shutdown(2);
+            return;
+        }
+        Step("show signal", WireShowSignal);
+        Step("session end", WatchSessionEnd);
+        Step("settings and theme", ReadSettingsAndTheme);
+        Step("backend", StartBackend);
+        Step("window", () =>
+        {
+            if (!_args.StartHidden) OpenLaunchWindow();
+        });
+    }
+
+    private static void Step(string name, Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "start step {Step} failed; the tray runs without it", name);
+        }
+    }
+
+    private void StartIcon()
+    {
+        _icon = new TrayIcon(TrayAssets.NotificationIcon(IconState.Stopped), StatusRules.Tooltip(DisplayState.Checking), m => Log.Warning("{Message}", m));
+        _shownIcon = IconState.Stopped;
+        _icon.Activated += (_, _) => OpenWindow(null);
+        _icon.MenuRequested += (_, point) => OpenMenu(point);
+        _icon.NotificationClicked += (_, _) => OpenWindow(TrayPage.Status);
+        _icon.CloseRequested += (_, _) => Quit("WM_CLOSE");
+        _icon.SessionEnding += (_, _) => QuitNow("sign-out", insideWindowMessage: true);
+        _icon.ThemeChanged += (_, _) => ReapplyTheme(force: false);
+        _icon.Readded += (_, _) => Log.Information("tray icon added again (Explorer restarted)");
+        ShowIcon();
+    }
+
+    /// <summary>A later launch of the tray asks this one to show its window.</summary>
+    private void WireShowSignal() =>
+        _instance.OnShowRequested(() => _dispatcher.BeginInvoke(() =>
+        {
+            Log.Information("another launch asked for the window");
+            OpenLaunchWindow();
+        }));
+
+    private void WatchSessionEnd()
+    {
+        if (Application.Current is { } app) app.SessionEnding += (_, e) => OnSessionEnding(e.ReasonSessionEnding.ToString());
+    }
+
+    private void ReadSettingsAndTheme()
+    {
+        _settings = TraySettings.Read(TrayPaths.SettingsFile, m => Log.Warning("{Message}", m));
+        ApplyTheme();
+        Log.Information("theme {Choice} -> {Theme}", _settings.Theme, AppTheme.Current);
+    }
+
+    private void StartBackend()
+    {
+        void Info(string m) => Log.Information("{Message}", m);
+        var cli = new CliBackend(LocateCli, new ProcessCommandRunner(), () => ServicePort(), Info);
+        var control = new ControlClient(ControlClient.DefaultHandler(),
+            port => ControlClient.ReadTokenFile(ControlClient.TokenPath(TrayPaths.StateDir, port)));
+        _backend = new DosWinMcpBackend(cli, control);
+        _model = new TrayModel(_backend, TimeProvider.System, ServicePort, Info);
+        _model.Changed += (_, _) => OnModelChanged();
+        _agents = new AgentsModel(_backend, TimeProvider.System, Info);
+        _agents.Changed += (_, _) => _window?.ViewModel.Agents.Refresh();
+        _timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = TimeSpan.FromMilliseconds(100) };
+        _timer.Tick += OnTick;
+        _timer.Start();
+    }
+
+    /// <summary>The service's port, read now: the install record's (setup's /PORT), else tray.json's, else 8765.</summary>
+    private int ServicePort() => InstallRecord.ResolvePort(InstallRecord.Read(TrayPaths.InstallRecordFile), _settings);
+
+    /// <summary>Finds the CLI now (an install or repair while the tray runs is picked up); logs where, when that changes.</summary>
+    private CliCommand? LocateCli()
+    {
+        var record = InstallRecord.Read(TrayPaths.InstallRecordFile);
+        var found = CliLocator.Find(new CliEnvironment(
+            AppContext.BaseDirectory,
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetEnvironmentVariable("PATH"),
+            File.Exists,
+            record?.Python));
+        var source = found is null ? "none" : found.Source + ": " + found.FileName;
+        if (source != _cliSource)
+        {
+            _cliSource = source;
+            Log.Information("dos-win-mcp command: {Source}", source);
+        }
+        return found;
+    }
+
+    private bool WindowVisible => _window is { IsVisible: true } w && w.WindowState != WindowState.Minimized;
+
+    private async void OnTick(object? sender, EventArgs e)
+    {
+        if (_quitting || _model is null || _timer is null) return;
+        _timer.Stop();
+        var visible = WindowVisible;
+        try
+        {
+            await _model.TickAsync(visible, wantActivity: visible && _page == TrayPage.Activity);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "poll failed");
+        }
+        finally
+        {
+            if (!_quitting)
+            {
+                _timer.Interval = PollPlanner.TickInterval(WindowVisible);
+                _timer.Start();
+            }
+        }
+    }
+
+    /// <summary>The model changed: the icon, its tooltip and the window follow.</summary>
+    private void OnModelChanged()
+    {
+        if (_quitting || _model is null) return;
+        var state = _model.State;
+        var icon = StatusRules.IconOf(state);
+        if (_icon is not null && icon != _shownIcon)
+        {
+            _icon.SetIcon(TrayAssets.NotificationIcon(icon));
+            Log.Information("icon: {Icon} ({State})", icon, state);
+            _shownIcon = icon;
+        }
+        var tooltip = StatusRules.Tooltip(state);
+        if (_icon is not null && tooltip != _shownTooltip)
+        {
+            _icon.SetTooltip(tooltip);
+            _shownTooltip = tooltip;
+        }
+        _window?.ViewModel.Refresh();
+    }
+
+    /// <summary>
+    /// Adds the icon; when the shell refuses (Explorer busy at sign-in), retries on one-shot timers for about two
+    /// minutes, then leaves it to TaskbarCreated.
+    /// </summary>
+    private void ShowIcon()
+    {
+        if (_quitting || _icon is null) return;
+        if (_icon.Show())
+        {
+            Log.Information(_iconFailures == 0 ? "tray icon shown" : "tray icon shown after {Retries} retries", _iconFailures);
+            _iconFailures = 0;
+            return;
+        }
+        if (_iconFailures >= IconRetries.Length)
+        {
+            Log.Warning("tray icon: not added after {Attempts} attempts; it is added when Explorer next starts", _iconFailures);
+            return;
+        }
+        var delay = IconRetries[_iconFailures++];
+        Log.Information("tray icon: retrying in {Seconds} s", delay.TotalSeconds);
+        _iconRetry?.Stop();
+        _iconRetry = new DispatcherTimer(delay, DispatcherPriority.Background, (_, _) =>
+        {
+            _iconRetry?.Stop();
+            _iconRetry = null;
+            ShowIcon();
+        }, _dispatcher);
+    }
+
+    // ----- the window -----
+
+    /// <summary>
+    /// An explicit start or a second launch: the window. The first time ever, in a user-mode install, it opens on Agents
+    /// when no agent app is set up yet (contract "Tray app").
+    /// </summary>
+    private void OpenLaunchWindow()
+    {
+        OpenWindow(null);
+        if (_settings.FirstRunDone || _agents is null) return;
+        var updated = _settings with { FirstRunDone = true };
+        if (updated.Write(TrayPaths.SettingsFile, m => Log.Warning("{Message}", m))) _settings = updated;
+        _ = FirstRunAsync();
+    }
+
+    private async Task FirstRunAsync()
+    {
+        try
+        {
+            await _agents!.RefreshAsync();
+            var mode = InstallRecord.Read(TrayPaths.InstallRecordFile)?.Mode;
+            if (string.IsNullOrEmpty(mode)) mode = _model?.Snapshot.Service?.InstallMode;
+            var agents = AgentRules.OpenOnAgents(firstRun: true, mode, _agents.Clients);
+            Log.Information("first run: install mode {Mode}, {Count} agent apps, open on Agents: {Agents}",
+                mode ?? "unknown", _agents.Clients?.Count ?? -1, agents);
+            if (agents && _window is { } window) window.ViewModel.Page = TrayPage.Agents;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "first run check failed");
+        }
+    }
+
+    /// <summary>Opens on the target, or on the page last shown; an untargeted activation keeps a shown window's page.</summary>
+    public void OpenWindow(TrayPage? page)
+    {
+        if (_quitting || _model is null) return;
+        if (page is { } target) _page = target;
+        if (_window is null)
+        {
+            var built = new TrayWindow(new TrayViewModel(this, _page));
+            _window = built;
+            built.ViewModel.PageShown += (_, shown) =>
+            {
+                if (!ReferenceEquals(_window, built)) return;
+                _page = shown;
+                OnPageShown(shown);
+            };
+            built.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_window, built)) _window = null;
+            };
+            built.Show();
+            Log.Information("window opened ({Page}, {Theme})", _page, AppTheme.Current);
+            OnPageShown(_page);
+        }
+        else
+        {
+            _window.ViewModel.Page = _page;
+            if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+            _window.Show();
+        }
+        _window.Activate();
+        // Fresh data at once rather than at the next hidden-pace tick.
+        if (_timer is { } timer)
+        {
+            timer.Stop();
+            timer.Interval = TimeSpan.FromMilliseconds(50);
+            timer.Start();
+        }
+    }
+
+    private void OnPageShown(TrayPage page)
+    {
+        if (page == TrayPage.Agents && _agents is { IsStale: true, IsLoading: false })
+            _ = _agents.RefreshAsync();
+        if (page == TrayPage.Activity) _window?.ViewModel.Activity.Refresh();
+        if (page == TrayPage.Settings) _trayAtSignIn = null;
+    }
+
+    private void ReapplyTheme(bool force)
+    {
+        var before = AppTheme.Current;
+        ApplyTheme();
+        if ((!force && before == AppTheme.Current) || _window is not { } old) return;
+
+        var bounds = old.WindowState == WindowState.Normal ? new Rect(old.Left, old.Top, old.Width, old.Height) : old.RestoreBounds;
+        var maximized = old.WindowState == WindowState.Maximized;
+        _window = null;
+        old.Close();
+        OpenWindow(_page);
+        if (_window is { } rebuilt && !bounds.IsEmpty)
+        {
+            rebuilt.WindowStartupLocation = WindowStartupLocation.Manual;
+            rebuilt.Left = bounds.Left;
+            rebuilt.Top = bounds.Top;
+            rebuilt.Width = bounds.Width;
+            rebuilt.Height = bounds.Height;
+            if (maximized) rebuilt.WindowState = WindowState.Maximized;
+        }
+        Log.Information("window re-themed ({Theme})", AppTheme.Current);
+    }
+
+    private void ApplyTheme() =>
+        AppTheme.Apply(TrayTheme.Resolve(_settings.Theme, WindowsState.AppsUseLightTheme(), WindowsState.HighContrast));
+
+    // ----- the menu -----
+
+    private void OpenMenu(Point screenPixels)
+    {
+        if (_quitting || _icon is null) return;
+        TrayMenu.Open(MenuActions(), screenPixels, _icon.Source);
+    }
+
+    internal TrayMenuActions MenuActions()
+    {
+        var snapshot = _model?.Snapshot ?? TraySnapshot.Initial;
+        var entries = TrayMenuModel.Entries(_model?.State ?? snapshot.State, live: snapshot.Live is not null, paused: snapshot.Live?.Paused == true,
+            callInProgress: snapshot.Live?.Current is not null, busy: _model?.IsBusy == true);
+        return new TrayMenuActions(
+            entries,
+            Open: () => OpenWindow(null),
+            StartService: () => RunFromMenu(m => m.StartAsync()),
+            StopService: () => RunFromMenu(m => m.StopAsync()),
+            PauseAgents: () => RunFromMenu(m => m.PauseAsync()),
+            ResumeAgents: () => RunFromMenu(m => m.ResumeAsync()),
+            StopCurrentAction: () => RunFromMenu(m => m.CancelCurrentAsync()),
+            Quit: () => _dispatcher.BeginInvoke(() => _ = QuitFromMenuAsync()));
+    }
+
+    /// <summary>
+    /// A menu action: run it; a failure, or a note ("Nothing was running..."), is shown on the Status page if the window
+    /// is open, else as a notification.
+    /// </summary>
+    private void RunFromMenu(Func<TrayModel, Task<ActionOutcome>> action) => _dispatcher.BeginInvoke(async () =>
+    {
+        if (_model is null) return;
+        try
+        {
+            var outcome = await action(_model);
+            if (outcome.Ok && outcome.Message.Length == 0) return;
+            if (WindowVisible) _window!.ViewModel.Status.ShowOutcome(outcome);
+            else _icon?.ShowNotification(TrayStrings.Notice_Title, outcome.Message);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "menu action failed");
+        }
+    });
+
+    /// <summary>Quit from the menu: when the service runs, ask whether to stop it too (Cancel keeps the tray).</summary>
+    private async Task QuitFromMenuAsync()
+    {
+        if (_quitting) return;
+        if (_model is { } model && StatusRules.IsUp(model.State))
+        {
+            var dialogs = new DialogService(_window);
+            var choice = dialogs.Choose(TrayStrings.Notice_Title, TrayStrings.Quit_Heading, TrayStrings.Quit_Message,
+                TrayStrings.Quit_StopAndQuit, TrayStrings.Quit_KeepRunning, QuitDialogId);
+            Log.Information("quit: {Choice}", choice switch
+            {
+                DialogChoice.Primary => "stop the service and quit",
+                DialogChoice.Secondary => "quit, keep the service running",
+                _ => "cancelled",
+            });
+            if (choice == DialogChoice.Cancel) return;
+            if (choice == DialogChoice.Primary)
+            {
+                var outcome = await model.StopAsync();
+                if (!outcome.Ok) dialogs.ShowMessage(TrayStrings.Notice_Title, TrayStrings.Quit_StopFailed + " " + outcome.Message);
+            }
+        }
+        Quit("menu");
+    }
+
+    // ----- quitting -----
+
+    /// <summary>
+    /// Ends the tray from the dispatcher, never inside the hidden window's own message handler: an open tray menu is
+    /// closed first, and the quit runs once its loop has returned.
+    /// </summary>
+    public void Quit(string reason, int exitCode = 0) => _dispatcher.BeginInvoke(() => QuitNow(reason, exitCode: exitCode));
+
+    private void QuitNow(string reason, bool insideWindowMessage = false, int exitCode = 0)
+    {
+        if (_quitting) return;
+        if (insideWindowMessage) TrayMenu.Close();
+        else if (TrayMenu.Close(() => QuitNow(reason, exitCode: exitCode))) return;
+        _quitting = true;
+        _iconRetry?.Stop();
+        _timer?.Stop();
+        ExitReason = reason;
+        Log.Information("quitting ({Reason})", reason);
+        try
+        {
+            _icon?.Hide();
+            foreach (var window in Application.Current?.Windows.OfType<Window>().ToList() ?? [])
+                window.Close();
+            if (!insideWindowMessage)
+            {
+                _icon?.Dispose();
+                _icon = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "closing windows on quit");
+        }
+        Application.Current?.Shutdown(exitCode);
+    }
+
+    /// <summary>WPF ends the dispatcher after this returns; the icon goes now, the hidden window at Dispose.</summary>
+    private void OnSessionEnding(string reason)
+    {
+        if (_quitting) return;
+        TrayMenu.Close();
+        _quitting = true;
+        _timer?.Stop();
+        ExitReason = "session ending (" + reason + ")";
+        Log.Information("Windows asked the tray to close: {Reason}", ExitReason);
+        try
+        {
+            _icon?.Hide();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "removing the icon at session end");
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Stop();
+        _icon?.Dispose();
+        _icon = null;
+        _backend?.Dispose();
+    }
+
+    /// <summary>The tray's version: its informational version (the package version build.sh passes).</summary>
+    private static string CurrentVersion()
+    {
+        var info = typeof(TrayHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (string.IsNullOrEmpty(info)) return typeof(TrayHost).Assembly.GetName().Version?.ToString() ?? "";
+        var plus = info.IndexOf('+');
+        return plus > 0 ? info[..plus] : info;
+    }
+}

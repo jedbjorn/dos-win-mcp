@@ -4,21 +4,27 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dos-win-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Drive an interactive Windows test desktop over an SSH tunnel with MCP"
 requires-python = ">=3.10"
+# Lower bounds, and at most a cap at the next major version. No minor-version caps.
 dependencies = [
   "mcp>=2.3,<3",
   "Pillow>=10.1",
+  "tomlkit>=0.13,<1",
   "imageio-ffmpeg>=0.6,<1; sys_platform == 'win32'",
-  "pywinauto>=0.6.9,<0.7; sys_platform == 'win32'",
+  "pywinauto>=0.6.9,<1; sys_platform == 'win32'",
+  "pywin32>=306; sys_platform == 'win32'",
 ]
 
 [project.scripts]
-dos-win-mcp = "dos_win_mcp.server:main"
+dos-win-mcp = "dos_win_mcp.cli:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
 
 [tool.setuptools.package-data]
 dos_win_mcp = ["reference.md", "start-desktop.ps1"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
