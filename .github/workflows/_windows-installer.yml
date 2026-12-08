@@ -107,7 +107,7 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-          description: dos-win-mcp
+          description: Designs/OS
           exclude-environment-credential: true
           exclude-workload-identity-credential: true
           exclude-managed-identity-credential: true
@@ -146,7 +146,7 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-          description: dos-win-mcp
+          description: Designs/OS
           exclude-environment-credential: true
           exclude-workload-identity-credential: true
           exclude-managed-identity-credential: true
@@ -184,7 +184,7 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-          description: dos-win-mcp
+          description: Designs/OS
           exclude-environment-credential: true
           exclude-workload-identity-credential: true
           exclude-managed-identity-credential: true
@@ -203,20 +203,26 @@ jobs:
 
       - name: Install and uninstall in quiet mode
         run: |
-          $allow = @()
+          $extra = @()
           if (!(Test-Path -LiteralPath src\dos_win_mcp\__main__.py)) {
+            if ($env:SIGN -eq 'true') { throw 'A release needs the package CLI (src/dos_win_mcp/__main__.py).' }
             Write-Host '::warning::The package has no CLI yet, so setup cannot register the service (exit code 9 accepted).'
-            $allow = @('-AllowServiceErrors')
+            $extra += '-AllowServiceErrors'
           }
-          ./packaging/windows/smoke-install.ps1 -Installer dist\dos-win-mcp-setup.exe -Mode quiet @allow
+          # The installed uninstaller and tray files: signed on a signing run, unsigned otherwise.
+          if ($env:SIGN -eq 'true') { $extra += '-Signed' }
+          ./packaging/windows/smoke-install.ps1 -Installer dist\dos-win-mcp-setup.exe -Mode quiet @extra
 
-      - name: Checksums
+      # From the final bytes, after signing and verification: the two files a release publishes.
+      - name: SHA256SUMS.txt
         run: |
           Push-Location dist
-          Get-ChildItem -File | Where-Object Name -ne 'SHA256SUMS' | Sort-Object Name | ForEach-Object {
+          $files = @(Get-Item -LiteralPath dos-win-mcp-setup.exe) + @(Get-ChildItem -File -Filter 'dos_win_mcp-*.whl')
+          if ($files.Count -ne 2) { throw "Expected the installer and one wheel, found: $($files.Name -join ', ')" }
+          $files | Sort-Object Name | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-          } | Set-Content -LiteralPath SHA256SUMS -Encoding ascii
-          Get-Content SHA256SUMS
+          } | Set-Content -LiteralPath SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
           Pop-Location
 
       - uses: actions/upload-artifact@v7

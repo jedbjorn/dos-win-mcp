@@ -1,10 +1,11 @@
-# Adapted from jedbjorn/render-it .github/workflows/release.yml (same owner).
+# Adapted from jedbjorn/render-it .github/workflows/release.yml and rst-c's release.yml (same owner).
 name: Windows installer
 
-# Builds dos-win-mcp-setup.exe on a GitHub-hosted Windows runner for pull requests and v* tags
-# and uploads it as an artifact. Nothing is published.
-# Signing is off until the owner sets the repository variable WINDOWS_SIGNING to "enabled"
-# (docs/windows-packaging.md lists everything to configure). Until then every build is unsigned.
+# Pull requests: build an unsigned dos-win-mcp-setup.exe on a GitHub-hosted Windows runner and
+# upload it as an artifact.
+# A pushed v* tag (and nothing else): check the tag against pyproject.toml, build and sign in the
+# `signing` environment, verify every signature, then publish the signed installer, the wheel
+# and SHA256SUMS.txt as the tag's GitHub release.
 
 on:
   pull_request:
@@ -16,25 +17,101 @@ permissions:
 
 concurrency:
   group: windows-installer-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Job permissions are static. Only the signing caller grants OIDC to the shared build.
   unsigned:
-    if: >-
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.WINDOWS_SIGNING != 'enabled')
+    if: github.event_name == 'pull_request'
     permissions:
       contents: read
     uses: ./.github/workflows/_windows-installer.yml
     with:
       sign: false
 
+  version:
+    name: Check the tag
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: v
+        name: Check the tag against pyproject.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' pyproject.toml | head -n 1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid project version in pyproject.toml"; exit 1; }
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?$ || "${BASH_REMATCH[1]}" != "$version" ]]; then
+            echo "::error::Tag $TAG does not match pyproject.toml version $version: tag v$version or v$version-rc.N"
+            exit 1
+          fi
+          prerelease=false
+          [[ -n "${BASH_REMATCH[2]}" ]] && prerelease=true
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $TAG must point to a commit on main"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "version $version, tag $TAG, prerelease $prerelease"
+
+  # Only this caller grants OIDC: a called workflow cannot exceed its caller's permissions, and
+  # the token is good only in the `signing` environment, which admits v* tags only.
   signed:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.WINDOWS_SIGNING == 'enabled'
+    needs: version
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/_windows-installer.yml
     with:
       sign: true
+
+  release:
+    name: Publish the release
+    needs: [version, signed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: dos-win-mcp-setup-signed
+          path: dist
+      - name: Check the files against SHA256SUMS.txt
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          wheel="dos_win_mcp-$VERSION-py3-none-any.whl"
+          test -s dos-win-mcp-setup.exe && test -s "$wheel" && test -s SHA256SUMS.txt
+          # SHA256SUMS.txt lists exactly the two published files, and each hash verifies.
+          [[ "$(awk '{print $2}' SHA256SUMS.txt | sort | tr '\n' ' ')" == "$(printf '%s\n' dos-win-mcp-setup.exe "$wheel" | sort | tr '\n' ' ')" ]] \
+            || { echo "::error::SHA256SUMS.txt does not list exactly the installer and the wheel"; cat SHA256SUMS.txt; exit 1; }
+          sha256sum -c SHA256SUMS.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          args=(release create "$TAG" dist/dos-win-mcp-setup.exe "dist/dos_win_mcp-$VERSION-py3-none-any.whl"
+            dist/SHA256SUMS.txt --title "dos-win-mcp $TAG" --verify-tag)
+          if [[ -s "docs/releases/v$VERSION.md" ]]; then args+=(--notes-file "docs/releases/v$VERSION.md"); else args+=(--generate-notes); fi
+          [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease)
+          gh "${args[@]}"
