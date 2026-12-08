@@ -9,8 +9,8 @@ name: _windows-signing (reusable)
 # Only `sign-parts` and `sign-installer` run in the `signing` environment with `id-token: write`;
 # they download artifacts, log in, sign and check the signatures, and run nothing else. `pack` and
 # `verify` have no OIDC permission. The environment admits v* tags only and holds the six values
-# below as environment variables; the federated credential's subject is
-# repo:jedbjorn@267177294/dos-win-mcp@1483781084:environment:signing.
+# below as environment variables; the federated credential's subject is this repository's
+# immutable subject for that environment (see docs/windows-packaging.md, "Signing setup").
 # Only the v* tag caller, which grants id-token: write, calls this workflow.
 
 on:

@@ -89,7 +89,7 @@ Already configured in GitHub and Azure; nothing in this repository holds a secre
 
 - The repository environment **signing** admits deployments from tags matching `v*` only.
 - Its environment variables (not secrets, and not repository variables) are `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`.
-- The shared signing app registration in Entra has a federated credential for the subject `repo:jedbjorn@267177294/dos-win-mcp@1483781084:environment:signing` (the immutable-subject format). Only a job in the `signing` environment can get a token for it, so pull requests and branches cannot sign.
+- The shared signing app registration in Entra has a federated credential for this repository's subject in the immutable-subject format, `repo:<owner>@<owner id>/<repository>@<repository id>:environment:signing`. `gh api repos/<owner>/<repository>/actions/oidc/customization/sub` prints the prefix; it changes if the repository is recreated, and the credential must then be updated. Only a job in the `signing` environment can get a token for it, so pull requests and branches cannot sign.
 - The certificate names **AnJ Arch-Tech LLC**, which `verify-signatures.ps1` and `smoke-install.ps1` expect. Pass `-Signer` to both if that changes.
 
 If login fails with AADSTS70021 ("no matching federated identity record"), the job is not in the `signing` environment, the run is not from a `v*` tag, or the repository's OIDC subject format changed.
