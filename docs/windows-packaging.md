@@ -68,17 +68,17 @@ Inno Setup embeds the uninstaller it wrote in the `uninstaller` phase only if th
 
 `.github/workflows/windows-installer.yml` builds on a GitHub-hosted `windows-latest` runner. The reusable `_windows-installer.yml` does the build; its `sign` input decides whether it signs.
 
-**Pull requests** build unsigned. The job installs the newest uv and Inno Setup 6.x, stages, packs, checks that the installer, the staged uninstaller and the tray files are unsigned, installs and uninstalls in quiet mode, writes `SHA256SUMS.txt`, and uploads `dist\` as the `dos-win-mcp-setup` artifact. It publishes nothing and gets no OIDC token. Until `tray/` exists it builds without the tray app and says so; until the package has `dos_win_mcp/__main__.py`, the install check accepts setup's exit code 9.
+**Every run** first runs the tests on `ubuntu-latest`: `pytest` and the tray's `dotnet test`. Nothing builds if they fail.
+
+**Pull requests** build unsigned. The job installs the newest uv and Inno Setup 6.x, stages, packs, checks that the installer, the staged uninstaller and the tray files are unsigned, installs and uninstalls in quiet mode, writes `SHA256SUMS.txt`, and uploads `dist\` as the `dos-win-mcp-setup` artifact. The quiet install also checks that the service's task runs the installed Python with a logon trigger and that the service answers, and that uninstall removes the task. It publishes nothing and gets no OIDC token.
 
 **A pushed `v*` tag** is the only signing run: `sign` is `true` only when the event is a push of a `refs/tags/v*` ref. Branch pushes do not trigger the workflow, and there is no manual trigger. A tag push runs:
 
 1. **Check the tag.** The tag must be `v<version>` or `v<version>-rc.<n>`, where `<version>` is the `version` in `pyproject.toml`, and must point to a commit on `main`. A `-rc.<n>` tag makes a pre-release.
-2. **Build and sign** in the `signing` environment, with `id-token: write`. Before each signing step the job logs in to Azure with `azure/login` (the environment's `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`); `Azure/artifact-signing-action` then signs with `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`, a SHA-256 file digest, an RFC 3161 timestamp from `http://timestamp.acs.microsoft.com` (SHA-256) and the description "Designs/OS", as the sister apps do. In order:
-   - the tray's own `dos-win-mcp-tray.exe` and `DosWinMcp*.dll`, after staging (the .NET runtime, Python and the third-party wheels are not ours and are not signed);
-   - the Inno Setup uninstaller, written by a probe compile and signed before packing;
-   - `dos-win-mcp-setup.exe`, packed with the signed uninstaller.
-3. **Verify.** `verify-signatures.ps1` requires the installer, the staged uninstaller and every tray file above to be Valid, signed by AnJ Arch-Tech LLC, timestamped, SHA-256 and "Designs/OS". The quiet install then checks the installed `unins000.exe` and tray files the same way. A signed build without `tray/` or without the package CLI fails.
-4. **Checksums.** `SHA256SUMS.txt` is computed from the final signed bytes of `dos-win-mcp-setup.exe` and the wheel `dos_win_mcp-<version>-py3-none-any.whl` that the installer carries. `dist\` is uploaded as the `dos-win-mcp-setup-signed` artifact.
+2. **Build** (`build`, no OIDC permission): install uv, .NET 10 and Inno Setup, stage, and write the Inno Setup uninstaller with a probe compile. The stage and the compiler are passed on as artifacts.
+3. **Sign** in two short jobs that run in the `signing` environment with `id-token: write` and do nothing but download, log in, sign and check: `sign-parts` signs the tray's own `dos-win-mcp-tray.exe`, `dos-win-mcp-tray.dll` and `DosWinMcp*.dll` and the uninstaller; `pack` (no OIDC permission) packs the installer from the stage with those signed files; `sign-installer` signs `dos-win-mcp-setup.exe`. Each signing job logs in with `azure/login` (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`), and `Azure/artifact-signing-action` signs with `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`, a SHA-256 file digest, an RFC 3161 timestamp from `http://timestamp.acs.microsoft.com` (SHA-256) and the description "Designs/OS", as the sister apps do. The .NET runtime, Python and the third-party wheels are not ours and are not signed.
+   **Verify** (`verify`, no OIDC permission): `verify-signatures.ps1` requires the installer, the staged uninstaller and every tray file above to be Valid, signed by AnJ Arch-Tech LLC, timestamped, SHA-256 and "Designs/OS". The quiet install then checks the installed `unins000.exe` and tray files the same way.
+4. **Checksums** (in `verify`). `SHA256SUMS.txt` is computed from the final signed bytes of `dos-win-mcp-setup.exe` and the wheel `dos_win_mcp-<version>-py3-none-any.whl` that the installer carries. `dist\` is uploaded as the `dos-win-mcp-setup-signed` artifact.
 5. **Publish.** Only if every step above passed, the release job downloads that artifact, checks that `SHA256SUMS.txt` lists exactly the installer and the wheel and that both hashes match, and creates the tag's GitHub release with those three files. Its notes come from `docs/releases/v<version>.md` if that file exists, otherwise GitHub generates them.
 
 A failed tag run publishes nothing. Delete the tag, fix, and push it again.
@@ -88,10 +88,10 @@ A failed tag run publishes nothing. Delete the tag, fix, and push it again.
 Already configured in GitHub and Azure; nothing in this repository holds a secret.
 
 - The repository environment **signing** admits deployments from tags matching `v*` only.
-- Its variables (not secrets) are `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`.
-- The shared signing app registration in Entra has a federated credential for the subject `repo:jedbjorn@267177294/dos-win-mcp@1483781084:environment:signing` (the immutable-subject format). Only a job in the `signing` environment can get a token, so pull requests and branches cannot sign.
+- Its environment variables (not secrets, and not repository variables) are `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`.
+- The shared signing app registration in Entra has a federated credential for the subject `repo:jedbjorn@267177294/dos-win-mcp@1483781084:environment:signing` (the immutable-subject format). Only a job in the `signing` environment can get a token for it, so pull requests and branches cannot sign.
 - The certificate names **AnJ Arch-Tech LLC**, which `verify-signatures.ps1` and `smoke-install.ps1` expect. Pass `-Signer` to both if that changes.
 
 If login fails with AADSTS70021 ("no matching federated identity record"), the job is not in the `signing` environment, the run is not from a `v*` tag, or the repository's OIDC subject format changed.
 
-If the repository limits which actions may run, allow `actions/checkout`, `actions/setup-dotnet`, `actions/upload-artifact`, `actions/download-artifact`, `azure/login` and `Azure/artifact-signing-action`. The workflow takes the latest release within each action's major version.
+If the repository limits which actions may run, allow `actions/checkout`, `actions/setup-python`, `actions/setup-dotnet`, `actions/upload-artifact`, `actions/download-artifact`, `azure/login` and `Azure/artifact-signing-action`. The workflow takes the latest release within each action's major version.
