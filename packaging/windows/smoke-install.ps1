@@ -4,14 +4,18 @@
   machine that already runs dos-win-mcp, because it uses its own folder and a port other than
   8765 (so the 0.2.0 migration and the existing service on 8765 are not touched).
   -AllowServiceErrors accepts setup's exit code 9 (installed, but a service step failed), for
-  builds whose package has no CLI yet.
+  builds whose package has no CLI yet. -Signed checks that the installed first-party files (the
+  uninstaller and the tray's own exe and DLLs) carry a valid, timestamped signature from -Signer;
+  without it they must be unsigned.
 #>
 param(
     [Parameter(Mandatory)] [string] $Installer,
     [ValidateSet('quiet', 'user')] [string] $Mode = 'quiet',
     [ValidateRange(1, 65535)] [int] $Port = 18765,
     [string] $Dir,
-    [switch] $AllowServiceErrors
+    [switch] $AllowServiceErrors,
+    [switch] $Signed,
+    [string] $Signer = 'AnJ Arch-Tech LLC'
 )
 $ErrorActionPreference = 'Stop'
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
@@ -53,6 +57,26 @@ if (!(Has-Bin)) { throw "$bin is not on the user PATH." }
 $run = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'dos-win-mcp'
 if ($Mode -eq 'quiet' -and $run) { throw 'Quiet mode left a tray Run value.' }
 Write-Host "Installed: $Dir (install.json $($installed | ConvertTo-Json -Compress))"
+
+# The shipped first-party files, as installed.
+$own = @(Get-Item -LiteralPath (Join-Path $Dir 'unins000.exe'))
+$tray = Join-Path $Dir 'tray'
+if (Test-Path -LiteralPath $tray) {
+    $own += @(Get-ChildItem -LiteralPath $tray -File | Where-Object { $_.Name -eq 'dos-win-mcp-tray.exe' -or $_.Name -like 'DosWinMcp*.dll' })
+}
+$name = [Security.Cryptography.X509Certificates.X509NameType]::SimpleName
+foreach ($file in $own) {
+    $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
+    $cn = if ($sig.SignerCertificate) { $sig.SignerCertificate.GetNameInfo($name, $false) } else { '' }
+    Write-Host ("  {0,-10} signer '{1}'  timestamped {2}  installed {3}" -f $sig.Status, $cn, [bool]$sig.TimeStamperCertificate, $file.Name)
+    if ($Signed) {
+        if ($sig.Status -ne 'Valid' -or $cn -ne $Signer -or !$sig.TimeStamperCertificate) {
+            throw "Installed $($file.Name) needs a valid, timestamped signature from $Signer."
+        }
+    } elseif ($sig.Status -ne 'NotSigned') {
+        throw "Installed $($file.Name) should be unsigned (status $($sig.Status))."
+    }
+}
 
 $u = Start-Process -FilePath (Join-Path $Dir 'unins000.exe') -Wait -PassThru -ArgumentList @(
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$uninstallLog`"")
