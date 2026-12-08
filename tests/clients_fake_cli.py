@@ -1,4 +1,4 @@
-# Adapted from render-it: tests/f17_client.py (stand-in client CLI).
+# Adapted from a sister project by the same owner (stand-in client CLI).
 """Stand-in for the ``claude`` CLI: records each call and edits a stand-in ``.claude.json``."""
 
 import json

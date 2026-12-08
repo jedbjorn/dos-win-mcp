@@ -1,4 +1,4 @@
-; Adapted from jedbjorn/render-it packaging/windows/setup.iss and revit-servicing.iss (same owner).
+; Adapted from the Inno Setup scripts of a sister project by the same owner.
 ; Per-user Inno Setup script for dos-win-mcp. build.py passes the defines; see docs/windows-packaging.md.
 ;   /DAppVersion=<version from pyproject.toml>   /DStage=<staging folder>
 ;   optional: /DNumericVersion=a.b.c  /DHaveTray  /DIcon=<.ico>  /DSignedUninstallerDir=<dir>  /DProbe
@@ -221,7 +221,7 @@ begin
   SetupNotes := SetupNotes + Text + #13#10;
 end;
 
-{ ---- One installer at a time (from render-it's ClaimInstaller) ---- }
+{ ---- One installer at a time (from the sister project's ClaimInstaller) ---- }
 
 function ClaimInstaller: Boolean;
 var
@@ -345,7 +345,7 @@ begin
   Result := 'service ' + Command + ' --port ' + Port;
 end;
 
-{ ---- Processes and files in use (from render-it's KnownProcesses and FileInUse) ---- }
+{ ---- Processes and files in use (from the sister project's KnownProcesses and FileInUse) ---- }
 
 { taskkill arguments for running processes whose executable is Path. }
 function ProcessArgs(ExeName, Path: String; var InMySession: Boolean): String;

@@ -1,4 +1,4 @@
-# Adapted from render-it: src/render_it/codex_policy.py (Codex requirements.toml MCP allowlist).
+# Adapted from a sister project by the same owner (Codex requirements.toml MCP allowlist).
 """Read the local Codex MCP allowlist using its documented identity shapes."""
 
 from __future__ import annotations

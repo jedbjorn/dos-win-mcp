@@ -15,7 +15,7 @@ Expose one work tool, `execute_script(source, args, timeout_ms)`. Publish the Py
 
 ### Growing the surface
 
-The script interpreter stays the general tool. Add a verb to the library when a common interaction cannot be expressed safely through the existing ones, and record it in this specification as it lands. Menus, drop-down lists, context menus, right and double clicks, hover and expand/collapse were added this way after acceptance on W10C.
+The script interpreter stays the general tool. Add a verb to the library when a common interaction cannot be expressed safely through the existing ones, and record it in this specification as it lands. Menus, drop-down lists, context menus, right and double clicks, hover and expand/collapse were added this way after acceptance on the Windows 10 test VM.
 
 Three further tools sit beside `execute_script`: `observe` and `act` for exploring and single steps, and `wait`, described below. `observe` returns the open windows, or one window as a screenshot with its usable controls numbered and listed as text. `act` performs one action on a numbered control, a frame point or a window, or a list of such steps in order, and returns the outcome with the next observation, following a dialog that opens or closes. All three run as journaled scripts, so they share the desktop gate, run records and recovery. They add no capability beyond scripts. They remove the script a model would otherwise write for each look and each step.
 

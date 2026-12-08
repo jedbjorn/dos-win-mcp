@@ -1,6 +1,6 @@
 """The agent apps' own (built-in) computer use: read it, and turn it off where we may.
 
-Not in Render-it. What the vendors document (checked 2026-12-08):
+New in dos-win-mcp. What the vendors document (checked 2026-12-08):
 
 Claude Desktop. A person turns it off in Settings > Capabilities > "Enable computer use"
 (or Settings > System, under "This computer") and quits and reopens Claude

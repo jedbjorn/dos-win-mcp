@@ -46,7 +46,7 @@ For the repository's Python scripts, install the checkout in a Python environmen
 
 ```sh
 python -m pip install .
-python scripts/smoke.py --ssh w10c --remote-command 'C:\dev\dos-win-mcp\.venv\Scripts\dos-win-mcp.exe attach'
+python scripts/smoke.py --ssh <user>@<windows-host> --remote-command 'C:\dev\dos-win-mcp\.venv\Scripts\dos-win-mcp.exe attach'
 ```
 
 If the guest command is on the SSH user's `PATH`, omit `--remote-command`. The smoke client verifies tool and resource discovery, a window query, a decodable PNG, and retrieval of the same run after reconnecting.
@@ -62,7 +62,7 @@ The fixture and recording scripts use Streamable HTTP. To launch the service man
 An existing service started by `attach` can also handle HTTP clients on that port. From the development host, open a separate terminal for the tunnel.
 
 ```sh
-ssh -NT -L 127.0.0.1:8765:127.0.0.1:8765 w10c
+ssh -NT -L 127.0.0.1:8765:127.0.0.1:8765 <user>@<windows-host>
 ```
 
 Point a Streamable HTTP MCP client at `http://127.0.0.1:8765/mcp` or run `python scripts/smoke.py` from the host checkout. The local end of the tunnel can be any port, for example `-L 127.0.0.1:28765:127.0.0.1:8765` with the client at `http://127.0.0.1:28765/mcp`. The [control interface](control.md) is the exception: it needs the same port at both ends. If you choose a custom guest port, pass `--port` to `serve` or `attach` and adjust the tunnel and client URL accordingly.
@@ -77,7 +77,7 @@ Point a Streamable HTTP MCP client at `http://127.0.0.1:8765/mcp` or run `python
 4. When you already know the next few inputs, pass them to `act` as `steps` in place of `action`. They are sent in order and one observation follows the last. Key and type steps without a mark or point follow the application into a dialog that an earlier step opened.
 5. When a step takes time, pass `until` to `act`, or call `wait` afterward. `until` set to `settled` returns once the screen is quiet and the application answers again. `wait` can also hold for a change, a window title, a window closing, or text appearing or going away. The reply says whether that happened, and how long it took.
 
-Each call takes about 0.1 to 0.7 seconds on the W10C fixture at 100% scaling (median 0.5 seconds), plus whatever it waits for. Switch to `execute_script` when a task loops over many controls, reads a table, or should check its own result.
+Each call takes about 0.1 to 0.7 seconds on the fixture on the Windows 10 test VM at 100% scaling (median 0.5 seconds), plus whatever it waits for. Switch to `execute_script` when a task loops over many controls, reads a table, or should check its own result.
 
 Revit's project window answers UI Automation too slowly to list in full. `observe` returns its screenshot with whatever the scan reached in four seconds, and `observe` with `limit` set to 0 returns the screenshot alone in about half a second. Click the ribbon and the canvas by `x` and `y`. Menus, drop-down lists and dialogs that open are numbered as usual.
 

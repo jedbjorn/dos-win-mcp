@@ -1,4 +1,4 @@
-# Adapted from render-it: tests/test_f32_desktop_apps.py (standins) and test_f32_chatgpt_opencode.py (desktop_profile).
+# Adapted from a sister project by the same owner (standins and desktop_profile).
 """A stand-in Windows profile for the client registry tests.
 
 Every client location is a folder under ``tmp_path`` (``LOCALAPPDATA``, ``APPDATA``,

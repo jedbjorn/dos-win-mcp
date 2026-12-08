@@ -1,7 +1,7 @@
-# Removes everything the showdown benchmark installed on cade08.
+# Removes everything the showdown benchmark installed on the target machine.
 # Run from the development host:
-#   scp shared/showdown/cleanup-cade08.ps1 cade08:showdown-cleanup.ps1
-#   ssh cade08 "powershell -NoProfile -ExecutionPolicy Bypass -File showdown-cleanup.ps1 & del showdown-cleanup.ps1"
+#   scp docs/evidence/showdown-pilot-1/setup/cleanup-target.ps1 <host>:showdown-cleanup.ps1
+#   ssh <host> "powershell -NoProfile -ExecutionPolicy Bypass -File showdown-cleanup.ps1 & del showdown-cleanup.ps1"
 # Pass -IncludeDosWinMcp to also remove dos-win-mcp (its virtual environment and scheduled task).
 param([switch]$IncludeDosWinMcp)
 

@@ -1,4 +1,4 @@
-# Adapted from render-it: src/render_it/presence.py (RECENT_SECONDS) and registration.py (claude_connected).
+# Adapted from a sister project by the same owner (RECENT_SECONDS and claude_connected).
 """Whether a client is connected: an MCP handshake from one of its names in the last 300 s.
 
 The registry does not import the server. It is given a function returning client name

@@ -1,8 +1,7 @@
-# Adapted from render-it: src/render_it/registration.py (register/unregister/uninstall entry points)
-# and desktop_registration.py (row).
-"""Connect dos-win-mcp to the agent apps on this computer, ported from Render-it.
+# Adapted from a sister project by the same owner (register/unregister/uninstall entry points and the client row).
+"""Connect dos-win-mcp to the agent apps on this computer.
 
-Every public function returns a plain JSON-able dict (see ``shared/app-build/contract.md``).
+Every public function returns a plain JSON-able dict, which ``dos-win-mcp clients <command> --json`` prints.
 Nothing here imports the server; whether a client is connected comes from *presence*, a
 function returning client name -> last seen (Unix time), such as
 :func:`presence.from_service`. Without it, no client is connected.

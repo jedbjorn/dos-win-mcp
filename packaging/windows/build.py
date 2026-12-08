@@ -1,4 +1,4 @@
-# Adapted from jedbjorn/render-it packaging/windows/build.ps1 and contents.py (same owner).
+# Adapted from the Windows build and contents scripts of a sister project by the same owner.
 """Stage the private Python, the package and the tray app, then compile the Inno Setup installer.
 
 Runs on Windows and on Linux (Inno Setup's compiler under Wine). Standard library only.
@@ -109,6 +109,17 @@ def resolve(work: Path, forced: str | None) -> tuple[dict, Path]:
     raise BuildError(f"No Python resolves the dependencies with Windows wheels (tried {', '.join(tried) or 'none'}).")
 
 
+def copy_wheel_source(source: Path) -> Path:
+    """Copy what the package wheel is built from: src/, pyproject.toml and its license-files."""
+    shutil.copytree(ROOT / "src", source / "src",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
+    shutil.copyfile(ROOT / "pyproject.toml", source / "pyproject.toml")
+    # The wheel must carry these. setuptools only warns when one is missing, so a test checks this copy.
+    for name in project().get("license-files", []):
+        shutil.copyfile(ROOT / name, source / name)
+    return source
+
+
 def stage_python(stage: Path, work: Path, forced: str | None) -> str:
     item, lock = resolve(work, forced)
     version = item["version"]
@@ -123,10 +134,7 @@ def stage_python(stage: Path, work: Path, forced: str | None) -> str:
               "--no-deps", "--link-mode", "copy"]
     run(uv(), "pip", "install", *common, "--only-binary", ":all:", "--require-hashes", "-r", lock)
     # Build from a copy: setuptools writes build/ and *.egg-info beside the sources.
-    source = work / "source"
-    shutil.copytree(ROOT / "src", source / "src",
-                    ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
-    shutil.copyfile(ROOT / "pyproject.toml", source / "pyproject.toml")
+    source = copy_wheel_source(work / "source")
     wheels = work / "wheel"
     run(uv(), "build", "--wheel", "--out-dir", wheels, source)
     wheel = next(wheels.glob("dos_win_mcp-*.whl"))

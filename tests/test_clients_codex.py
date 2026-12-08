@@ -1,4 +1,4 @@
-# Adapted from render-it: tests/test_f32_chatgpt_opencode.py (the ChatGPT desktop and Codex cases).
+# Adapted from a sister project by the same owner (the ChatGPT desktop and Codex cases).
 """ChatGPT desktop and Codex CLI registration in the shared ``config.toml``."""
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ TOML = (
     b'# Saved UI choices\r\nmodel = "local-model" # keep me\r\n'
     b'[mcp_servers.other]\r\ncommand = "other"\r\n'
 )
-# The shape the ChatGPT desktop app left on W10C-Testing, 2026-12-08 (0.2.0 entry included).
+# The shape the ChatGPT desktop app left on a Windows 10 test VM, 2026-12-08 (0.2.0 entry included).
 VM_TOML = b"""notify = ["x"]
 [marketplaces.openai-bundled]
 source_type = "local"
@@ -136,7 +136,7 @@ def test_uninstall_cleans_claimed_paths_after_codex_home_changes(
         (b'mcp_servers.dos-win-mcp = { command = "other" }', "conflict", "different server"),
         (b'mcp_servers.dos-win-mcp = { url = "https://example.test/mcp" }', "conflict",
          "different server"),
-        (b"[mcp_servers.dos-win-mcp]\ncommand = \"ssh\"\nargs = [\"w10c\", \"dos-win-mcp attach\"]\n",
+        (b"[mcp_servers.dos-win-mcp]\ncommand = \"ssh\"\nargs = [\"user@windows-host\", \"dos-win-mcp attach\"]\n",
          "conflict", "different server"),
     ],
 )

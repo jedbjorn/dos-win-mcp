@@ -1,9 +1,9 @@
-# Adapted from render-it: src/render_it/desktop_registration.py (ChatGPT desktop and Codex CLI registration).
+# Adapted from a sister project by the same owner (ChatGPT desktop and Codex CLI registration).
 """Register with the Codex host that the ChatGPT desktop app and the Codex CLI share.
 
 Both read ``%CODEX_HOME%\\config.toml`` (default ``~\\.codex\\config.toml``). Both get the
 same stdio entry, ``[mcp_servers.dos-win-mcp]``, which starts the ``attach`` relay.
-Render-it gave the Codex CLI an HTTP URL entry made by ``codex mcp add --url``; ours is
+The sister project gave the Codex CLI an HTTP URL entry made by ``codex mcp add --url``; ours is
 the stdio entry for both, written directly, so there is one entry and no URL to follow.
 """
 

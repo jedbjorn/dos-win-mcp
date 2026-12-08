@@ -1,5 +1,5 @@
-// dos-win-mcp's own: the backend's JSON shapes as the tray reads them (shared/app-build/contract.md, "Python CLI",
-// "Client registry" and "Control interface"). Every field is optional on the wire: a missing or mistyped field gets
+// dos-win-mcp's own: the backend's JSON shapes as the tray reads them (the --json output of `dos-win-mcp service`
+// and `dos-win-mcp clients`, see docs/usage.md, and the control interface, see docs/control.md). Every field is optional on the wire: a missing or mistyped field gets
 // the default below, so a backend a little older or newer than the tray never crashes it.
 
 namespace DosWinMcp.Tray.Backend;

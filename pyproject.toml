@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "dos-win-mcp"
 version = "0.3.0"
 description = "Drive an interactive Windows test desktop over an SSH tunnel with MCP"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
 # Lower bounds, and at most a cap at the next major version. No minor-version caps.
 dependencies = [
   "mcp>=2.3,<3",
