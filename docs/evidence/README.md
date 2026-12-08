@@ -105,7 +105,9 @@ A five-step `act` call opened Notepad's Replace dialog and typed into it. The ke
 
 On December 7, 2026, a separate benchmark gave nine tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's computer use on a Windows 11 laptop, not W10C. dos-win-mcp and Windows-MCP each passed 9/9 in 239 s, Terminator 9/9 in 715 s and Claude Desktop 7/9 in 317 s. One run per cell, so small differences are noise. [Read the report, notes, result data, recordings and transcripts](showdown-pilot-1/README.md). The folder lists what was left out for privacy.
 
-In that run dos-win-mcp cost $1.00 against Windows-MCP's $0.91, because it sent screenshots at the laptop's 150% scaling. On December 8, after it began sending a window at the size a display at 100% scaling would show, three more passes of dos-win-mcp all passed 9/9 and averaged 226 s and $0.72. [Read the three passes](showdown-pilot-2/README.md). [Run the benchmark](../benchmark.md).
+In that run dos-win-mcp cost $1.00 against Windows-MCP's $0.91, because it sent screenshots at the laptop's 150% scaling. On December 8, after it began sending a window at the size a display at 100% scaling would show, three more passes of dos-win-mcp all passed 9/9 and averaged 226 s and $0.72. [Read the three passes](showdown-pilot-2/README.md).
+
+Later on December 8, three passes with the changes described in [Faster calls and several steps per act](#faster-calls-and-several-steps-per-act), on the same laptop, all passed 9/9 and averaged 185 s, 57 tool calls and $0.58, against 226 s, 80 calls and $0.72 before. The model used `steps` in 36 of its 105 `act` calls. The other contenders were not rerun. [Read the three passes](showdown-pilot-3/README.md). [Run the benchmark](../benchmark.md).
 
 ## Reproduce the paired table read
 

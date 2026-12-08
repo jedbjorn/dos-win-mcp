@@ -1,0 +1,10 @@
+task,kind,contender,passed,timed_out,wall_s,agent_ms,api_ms,turns,tool_calls,images,result_chars,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost_usd,cost_estimated,rule_flags,access_requests,recording,failed_checks
+fixture_table,fixture,dos-win-mcp,True,False,4.2,3288,2997,3,2,1,1767,6,176,14332,2249,0.0122,False,0,0,fixture_table__dos-win-mcp.mp4,
+fixture_units_dialog,fixture,dos-win-mcp,True,False,14.0,13286,10382,7,6,5,6026,14,816,45663,6156,0.0374,False,0,0,fixture_units_dialog__dos-win-mcp.mp4,
+fixture_canvas_menu,fixture,dos-win-mcp,True,False,13.6,12851,10700,7,6,4,6068,14,931,46237,6119,0.0384,False,0,0,fixture_canvas_menu__dos-win-mcp.mp4,
+fixture_wait_counter,fixture,dos-win-mcp,True,False,13.4,12651,8357,6,5,3,5258,12,740,36005,5267,0.0321,False,0,0,fixture_wait_counter__dos-win-mcp.mp4,
+notepad_replace,windows,dos-win-mcp,True,False,15.8,15067,11418,7,6,5,4334,14,990,48710,8629,0.0493,False,0,0,notepad_replace__dos-win-mcp.mp4,
+notepad_save_as,windows,dos-win-mcp,True,False,16.3,15783,9088,6,5,3,6074,12,851,39548,8409,0.0461,False,0,0,notepad_save_as__dos-win-mcp.mp4,
+explorer_rename,windows,dos-win-mcp,True,False,11.0,10263,5767,4,3,2,6297,8,535,22259,6913,0.0352,False,0,0,explorer_rename__dos-win-mcp.mp4,
+settings_about,windows,dos-win-mcp,True,False,5.2,4338,3406,3,2,1,3594,6,221,15014,4419,0.0214,False,0,0,settings_about__dos-win-mcp.mp4,
+edge_portal_fix,browser,dos-win-mcp,True,False,88.9,88349,55132,22,21,20,35690,42,5273,540682,48026,0.299,False,0,0,edge_portal_fix__dos-win-mcp.mp4,

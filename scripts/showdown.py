@@ -460,7 +460,8 @@ class Guest:
 
 RECORD = r'''
 import imageio_ffmpeg
-(ROOT / "rec").mkdir(exist_ok=True)
+for folder in ("rec", "logs"):
+    (ROOT / folder).mkdir(exist_ok=True)
 target = ROOT / "rec" / args["name"]
 log = open(ROOT / "logs" / "ffmpeg.log", "ab")
 process = subprocess.Popen([
