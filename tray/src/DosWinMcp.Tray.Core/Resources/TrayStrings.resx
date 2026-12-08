@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- dos-win-mcp's own: the tray's strings, English only. Tone follows rst-c's TrayStrings.resx: short, plain, no jargon.
+     Every key has an accessor in TrayStrings.cs (a test checks both ways). -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Tray_Name" xml:space="preserve"><value>dos-win-mcp</value></data>
+  <data name="Tooltip" xml:space="preserve"><value>dos-win-mcp: {0}</value></data>
+  <data name="Window_Title" xml:space="preserve"><value>dos-win-mcp</value></data>
+  <data name="Window_Heading" xml:space="preserve"><value>dos-win-mcp</value></data>
+  <data name="Tab_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="Tab_Activity" xml:space="preserve"><value>Activity</value></data>
+  <data name="Tab_Agents" xml:space="preserve"><value>Agents</value></data>
+  <data name="Tab_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Footer_RunsInTray" xml:space="preserve"><value>dos-win-mcp keeps running in the notification area. Quit it from the icon's menu.</value></data>
+  <data name="Footer_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Notice_Title" xml:space="preserve"><value>dos-win-mcp</value></data>
+  <data name="Common_OK" xml:space="preserve"><value>OK</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Common_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="Common_No" xml:space="preserve"><value>No</value></data>
+  <data name="Menu_Open" xml:space="preserve"><value>_Open dos-win-mcp</value></data>
+  <data name="Menu_StartService" xml:space="preserve"><value>_Start the service</value></data>
+  <data name="Menu_StopService" xml:space="preserve"><value>S_top the service</value></data>
+  <data name="Menu_PauseAgents" xml:space="preserve"><value>_Pause agents</value></data>
+  <data name="Menu_ResumeAgents" xml:space="preserve"><value>_Resume agents</value></data>
+  <data name="Menu_StopCurrentAction" xml:space="preserve"><value>Stop the current _action</value></data>
+  <data name="Menu_Quit" xml:space="preserve"><value>_Quit</value></data>
+  <data name="State_Checking" xml:space="preserve"><value>Checking</value></data>
+  <data name="State_NotInstalled" xml:space="preserve"><value>Not installed</value></data>
+  <data name="State_Unknown" xml:space="preserve"><value>Not answering</value></data>
+  <data name="State_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="State_Starting" xml:space="preserve"><value>Starting</value></data>
+  <data name="State_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="State_Active" xml:space="preserve"><value>An agent is working</value></data>
+  <data name="State_Paused" xml:space="preserve"><value>Agents paused</value></data>
+  <data name="Explain_Checking" xml:space="preserve"><value>Asking dos-win-mcp how it is doing.</value></data>
+  <data name="Explain_NotInstalled" xml:space="preserve"><value>This app could not find dos-win-mcp on this computer. Run the dos-win-mcp installer again to repair it.</value></data>
+  <data name="Explain_Unknown" xml:space="preserve"><value>dos-win-mcp did not say whether the service is running. The reason is below.</value></data>
+  <data name="Explain_Stopped" xml:space="preserve"><value>Agents cannot use this computer until you start the service.</value></data>
+  <data name="Explain_Starting" xml:space="preserve"><value>The service is starting. This takes a few seconds.</value></data>
+  <data name="Explain_Running" xml:space="preserve"><value>The agents you connected can see and use the windows on this computer.</value></data>
+  <data name="Explain_Active" xml:space="preserve"><value>An agent is using this computer right now. You can pause agents or stop what it is doing.</value></data>
+  <data name="Explain_Paused" xml:space="preserve"><value>Agents cannot see or use this computer until you resume them.</value></data>
+  <data name="Status_ServiceHeading" xml:space="preserve"><value>The service</value></data>
+  <data name="Status_Start" xml:space="preserve"><value>Start</value></data>
+  <data name="Status_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Status_Restart" xml:space="preserve"><value>Restart</value></data>
+  <data name="Status_Pause" xml:space="preserve"><value>Pause agents</value></data>
+  <data name="Status_Resume" xml:space="preserve"><value>Resume agents</value></data>
+  <data name="Status_DetailsHeading" xml:space="preserve"><value>Details</value></data>
+  <data name="Status_Port" xml:space="preserve"><value>Port</value></data>
+  <data name="Status_Account" xml:space="preserve"><value>Windows account</value></data>
+  <data name="Status_Admin" xml:space="preserve"><value>Administrator rights</value></data>
+  <data name="Status_AdminHint" xml:space="preserve"><value>The service runs with administrator rights, so agents can change what an administrator can.</value></data>
+  <data name="Status_SignIn" xml:space="preserve"><value>Starts when you sign in</value></data>
+  <data name="Status_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Status_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="Status_No" xml:space="preserve"><value>No</value></data>
+  <data name="Status_NotKnown" xml:space="preserve"><value>Not known</value></data>
+  <data name="Status_AgentsHeading" xml:space="preserve"><value>Agents connected now</value></data>
+  <data name="Status_NoAgents" xml:space="preserve"><value>No agent is connected right now.</value></data>
+  <data name="Status_SessionLine" xml:space="preserve"><value>{0}, last call {1}</value></data>
+  <data name="Status_SessionNoCalls" xml:space="preserve"><value>{0}, no calls yet</value></data>
+  <data name="Status_NowHeading" xml:space="preserve"><value>What is happening now</value></data>
+  <data name="Status_Idle" xml:space="preserve"><value>Nothing. No agent is using this computer at the moment.</value></data>
+  <data name="Status_NotLive" xml:space="preserve"><value>Shown while the service is running.</value></data>
+  <data name="Status_Now" xml:space="preserve"><value>{0} is running {1} ({2} so far).</value></data>
+  <data name="Status_StopCurrent" xml:space="preserve"><value>Stop current action</value></data>
+  <data name="Status_Recording" xml:space="preserve"><value>An agent is recording the screen.</value></data>
+  <data name="Activity_Heading" xml:space="preserve"><value>Activity</value></data>
+  <data name="Activity_Description" xml:space="preserve"><value>The last calls agents made, newest first. dos-win-mcp keeps the last 200 while the service runs. It never keeps what an agent typed, script code or screenshots.</value></data>
+  <data name="Activity_Empty" xml:space="preserve"><value>No calls yet.</value></data>
+  <data name="Activity_NotRunning" xml:space="preserve"><value>The service is not running, so there is no activity to show.</value></data>
+  <data name="Activity_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Activity_ColumnTime" xml:space="preserve"><value>Time</value></data>
+  <data name="Activity_ColumnAgent" xml:space="preserve"><value>Agent</value></data>
+  <data name="Activity_ColumnTool" xml:space="preserve"><value>Tool</value></data>
+  <data name="Activity_ColumnWhat" xml:space="preserve"><value>What</value></data>
+  <data name="Activity_ColumnTook" xml:space="preserve"><value>Took</value></data>
+  <data name="Agents_Heading" xml:space="preserve"><value>Agents</value></data>
+  <data name="Agents_Description" xml:space="preserve"><value>Connect the AI apps on this computer to dos-win-mcp so they can see and use your windows. You can disconnect them at any time.</value></data>
+  <data name="Agents_Loading" xml:space="preserve"><value>Looking for agent apps on this computer</value></data>
+  <data name="Agents_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Agents_Connect" xml:space="preserve"><value>Connect</value></data>
+  <data name="Agents_Disconnect" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="Agents_CopySettings" xml:space="preserve"><value>Copy settings</value></data>
+  <data name="Agents_Copied" xml:space="preserve"><value>Copied. Paste it into the app's MCP settings.</value></data>
+  <data name="Agents_CopyFailed" xml:space="preserve"><value>Couldn't copy to the clipboard. Try again.</value></data>
+  <data name="Agents_Working" xml:space="preserve"><value>Working</value></data>
+  <data name="Agent_NotInstalled" xml:space="preserve"><value>Not installed</value></data>
+  <data name="Agent_NotConnected" xml:space="preserve"><value>Not connected</value></data>
+  <data name="Agent_ConnectsAfterRestart" xml:space="preserve"><value>Connected after restart</value></data>
+  <data name="Agent_Connected" xml:space="preserve"><value>Connected</value></data>
+  <data name="Agent_Manual" xml:space="preserve"><value>Set up by hand</value></data>
+  <data name="AgentHint_NotInstalled" xml:space="preserve"><value>{0} is not installed on this computer.</value></data>
+  <data name="AgentHint_NotConnected" xml:space="preserve"><value>{0} is installed. Connect it to let it use dos-win-mcp.</value></data>
+  <data name="AgentHint_Restart" xml:space="preserve"><value>{0} is set up. It connects the next time it starts.</value></data>
+  <data name="AgentHint_Connected" xml:space="preserve"><value>{0} is using dos-win-mcp now.</value></data>
+  <data name="AgentHint_Manual" xml:space="preserve"><value>For another app, or for an agent on another computer that reaches this one over SSH: copy these settings into its MCP configuration.</value></data>
+  <data name="Agent_ConnectedMessage" xml:space="preserve"><value>{0} is set up.</value></data>
+  <data name="Agent_DisconnectedMessage" xml:space="preserve"><value>{0} no longer uses dos-win-mcp.</value></data>
+  <data name="ComputerUse_Label" xml:space="preserve"><value>Built-in computer use</value></data>
+  <data name="ComputerUse_On" xml:space="preserve"><value>On</value></data>
+  <data name="ComputerUse_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="ComputerUse_Unknown" xml:space="preserve"><value>Not known</value></data>
+  <data name="ComputerUse_TurnOff" xml:space="preserve"><value>Turn off</value></data>
+  <data name="ComputerUse_TurnOn" xml:space="preserve"><value>Turn on</value></data>
+  <data name="ComputerUse_Check" xml:space="preserve"><value>Check</value></data>
+  <data name="ComputerUse_Hint" xml:space="preserve"><value>With it off, the app uses dos-win-mcp for your windows instead of its own feature.</value></data>
+  <data name="ComputerUse_NeedsAdmin" xml:space="preserve"><value>This change needs administrator rights, so dos-win-mcp did not make it. To do it yourself:</value></data>
+  <data name="ComputerUse_ManualSteps" xml:space="preserve"><value>dos-win-mcp cannot change this for you. To do it yourself:</value></data>
+  <data name="ComputerUse_Now" xml:space="preserve"><value>Built-in computer use is now: {0}.</value></data>
+  <data name="Client_Unknown" xml:space="preserve"><value>An unnamed app</value></data>
+  <data name="Settings_Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Settings_Theme" xml:space="preserve"><value>Theme</value></data>
+  <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
+  <data name="Settings_ThemeLight" xml:space="preserve"><value>Light</value></data>
+  <data name="Settings_ThemeDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="Settings_ThemeHint" xml:space="preserve"><value>System follows your Windows app theme.</value></data>
+  <data name="Settings_StartupHeading" xml:space="preserve"><value>When you sign in</value></data>
+  <data name="Settings_ServiceAtSignIn" xml:space="preserve"><value>Start the service when I sign in</value></data>
+  <data name="Settings_ServiceAtSignInHint" xml:space="preserve"><value>Agents can then use this computer without you opening this app first.</value></data>
+  <data name="Settings_ServiceAtSignInUnknown" xml:space="preserve"><value>Available once dos-win-mcp answers.</value></data>
+  <data name="Settings_TrayAtSignIn" xml:space="preserve"><value>Show the tray icon when I sign in</value></data>
+  <data name="Settings_TrayAtSignInHint" xml:space="preserve"><value>The icon shows when an agent is working and lets you pause it.</value></data>
+  <data name="Settings_SaveFailed" xml:space="preserve"><value>Couldn't save the setting. Details are in the log.</value></data>
+  <data name="Settings_About" xml:space="preserve"><value>About</value></data>
+  <data name="Settings_VersionFormat" xml:space="preserve"><value>dos-win-mcp {0}</value></data>
+  <data name="Settings_AppVersionFormat" xml:space="preserve"><value>This app: {0}</value></data>
+  <data name="Settings_ServiceVersionFormat" xml:space="preserve"><value>Service: {0}</value></data>
+  <data name="Settings_Logs" xml:space="preserve"><value>Logs</value></data>
+  <data name="Settings_OpenLogFolder" xml:space="preserve"><value>Open log folder</value></data>
+  <data name="Error_NotInstalled" xml:space="preserve"><value>dos-win-mcp is not installed on this computer, or its files are missing. Run the dos-win-mcp installer to repair it.</value></data>
+  <data name="Error_CouldNotRun" xml:space="preserve"><value>Windows could not run dos-win-mcp. Run the dos-win-mcp installer to repair it.</value></data>
+  <data name="Error_Timeout" xml:space="preserve"><value>dos-win-mcp did not answer within {0} seconds. Try again in a moment.</value></data>
+  <data name="Error_BadReply" xml:space="preserve"><value>dos-win-mcp gave an answer this app does not understand. It may be older than this app; run the dos-win-mcp installer to update it.</value></data>
+  <data name="Error_Failed" xml:space="preserve"><value>dos-win-mcp could not do that. Details are in the log.</value></data>
+  <data name="Error_Cancelled" xml:space="preserve"><value>Stopped because the app is closing.</value></data>
+  <data name="Error_TokenUnreadable" xml:space="preserve"><value>This app cannot read the service's access key.</value></data>
+  <data name="Error_TokenRefused" xml:space="preserve"><value>The service did not accept this app's access key.</value></data>
+  <data name="Error_ServiceSlow" xml:space="preserve"><value>The service did not answer in time.</value></data>
+  <data name="Error_ServiceUnreachable" xml:space="preserve"><value>The service is not answering.</value></data>
+  <data name="Problem_TokenUnreadable" xml:space="preserve"><value>The service is running, but this app cannot read its access key, so it cannot show live activity or pause agents. Restart the service to write a new key.</value></data>
+  <data name="Problem_TokenRefused" xml:space="preserve"><value>The service did not accept this app's access key. Restart the service to fix it.</value></data>
+  <data name="Problem_Slow" xml:space="preserve"><value>The service is busy and slow to answer. This page updates when it answers.</value></data>
+  <data name="Problem_NotAnswering" xml:space="preserve"><value>dos-win-mcp says the service is running, but nothing answers on port {0}. It may still be starting. If this stays, restart it.</value></data>
+  <data name="Busy_Starting" xml:space="preserve"><value>Starting the service</value></data>
+  <data name="Busy_Stopping" xml:space="preserve"><value>Stopping the service</value></data>
+  <data name="Busy_Restarting" xml:space="preserve"><value>Restarting the service</value></data>
+  <data name="Busy_AlreadyWorking" xml:space="preserve"><value>dos-win-mcp is still busy with the last request. Try again in a moment.</value></data>
+  <data name="Action_NotRunning" xml:space="preserve"><value>The service is not running.</value></data>
+  <data name="Quit_Heading" xml:space="preserve"><value>Stop the service too?</value></data>
+  <data name="Quit_Message" xml:space="preserve"><value>The service is running. If you keep it running, agents can still use this computer after you quit this app.</value></data>
+  <data name="Quit_StopAndQuit" xml:space="preserve"><value>Stop and quit</value></data>
+  <data name="Quit_KeepRunning" xml:space="preserve"><value>Keep it running</value></data>
+  <data name="Quit_StopFailed" xml:space="preserve"><value>The service could not be stopped, so it is still running.</value></data>
+  <data name="Elevated_Message" xml:space="preserve"><value>dos-win-mcp does not run as administrator. Open it again from the Start menu, without "Run as administrator".</value></data>
+  <data name="Time_JustNow" xml:space="preserve"><value>just now</value></data>
+  <data name="Time_SecondsAgo" xml:space="preserve"><value>{0} s ago</value></data>
+  <data name="Time_MinutesAgo" xml:space="preserve"><value>{0} min ago</value></data>
+  <data name="Time_HoursAgo" xml:space="preserve"><value>{0} h ago</value></data>
+  <data name="Time_Ms" xml:space="preserve"><value>{0} ms</value></data>
+  <data name="Time_Seconds" xml:space="preserve"><value>{0} s</value></data>
+  <data name="Time_Minutes" xml:space="preserve"><value>{0} min {1} s</value></data>
+</root>
