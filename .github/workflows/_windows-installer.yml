@@ -110,8 +110,14 @@ jobs:
         run: ./packaging/windows/smoke-install.ps1 -Installer dist\dos-win-mcp-setup.exe -Mode quiet
       - name: SHA256SUMS.txt
         if: ${{ !inputs.sign }}
-        run: ./packaging/windows/checksums.ps1 -Dist dist
-      - if: ${{ !inputs.sign }}
+        run: |
+          ./packaging/windows/checksums.ps1 -Dist dist
+          Get-Content dist\SHA256SUMS.txt
+      # The unsigned artifact is a convenience: the checks above are what a pull request proves.
+      # When the account's artifact storage is full, warn instead of failing them.
+      - id: upload
+        if: ${{ !inputs.sign }}
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: dos-win-mcp-setup
@@ -119,3 +125,5 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+      - if: ${{ !inputs.sign && steps.upload.outcome == 'failure' }}
+        run: Write-Output '::warning::The installer was built and smoke-tested but not uploaded (see the upload step; the account''s artifact storage may be full).'

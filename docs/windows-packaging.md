@@ -70,7 +70,7 @@ Inno Setup embeds the uninstaller it wrote in the `uninstaller` phase only if th
 
 **Every run** first runs the tests on `ubuntu-latest`: `pytest` and the tray's `dotnet test`. Nothing builds if they fail.
 
-**Pull requests** build unsigned. The job installs the newest uv and Inno Setup 6.x, stages, packs, checks that the installer, the staged uninstaller and the tray files are unsigned, installs and uninstalls in quiet mode, writes `SHA256SUMS.txt`, and uploads `dist\` as the `dos-win-mcp-setup` artifact. The quiet install also checks that the service's task runs the installed Python with a logon trigger and that the service answers, and that uninstall removes the task. It publishes nothing and gets no OIDC token.
+**Pull requests** build unsigned. The job installs the newest uv and Inno Setup 6.x, stages, packs, checks that the installer, the staged uninstaller and the tray files are unsigned, installs and uninstalls in quiet mode, writes `SHA256SUMS.txt` and prints it, and uploads `dist\` as the `dos-win-mcp-setup` artifact. A failed upload, such as when the account's artifact storage is full, is a warning rather than a failure. A tag run needs its artifacts to pass the build between jobs, so there a failed upload fails the run. The quiet install also checks that the service's task runs the installed Python with a logon trigger and that the service answers, and that uninstall removes the task. It publishes nothing and gets no OIDC token.
 
 **A pushed `v*` tag** is the only signing run: `sign` is `true` only when the event is a push of a `refs/tags/v*` ref. Branch pushes do not trigger the workflow, and there is no manual trigger. A tag push runs:
 
