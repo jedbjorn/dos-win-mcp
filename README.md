@@ -26,6 +26,14 @@ On the development host, configure your MCP client to launch SSH over stdio. Thi
 
 If the command is on the SSH user’s PATH, the remote command is simply `dos-win-mcp attach`. The first connection can start the service in the signed-in desktop through a per-user scheduled task. Scripts run with that user’s Windows permissions. [See setup, connection checks, and fixture commands](docs/usage.md).
 
+To have the service start whenever you sign in, run this once on the guest.
+
+```powershell
+.\.venv\Scripts\dos-win-mcp.exe service autostart on
+```
+
+`dos-win-mcp service status`, `start`, `stop` and `restart` manage the service by hand, and print JSON with `--json`. A [control interface](docs/control.md) on the service's port reports what it is doing and can pause it, stop the current action or shut it down.
+
 ## First MCP calls
 
 Call `observe` with no arguments for the open windows, then `observe` with a window `ref` for its numbered screenshot. Pass the returned `frame_id` and a control number to `act`.
