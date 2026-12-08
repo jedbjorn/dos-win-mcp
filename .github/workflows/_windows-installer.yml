@@ -1,0 +1,234 @@
+# Adapted from jedbjorn/render-it .github/workflows/_build.yml (same owner), on a GitHub-hosted
+# runner instead of Render-it's self-hosted one.
+name: _windows-installer (reusable)
+
+# Stage, (sign,) pack, verify and smoke-test dos-win-mcp-setup.exe. Signing order, as in the
+# sister apps: first-party tray files, then the Inno uninstaller (two-pass build), then the
+# final EXE. Bundled third-party files keep their publishers' signatures.
+
+on:
+  workflow_call:
+    inputs:
+      sign:
+        description: Sign with Azure Artifact Signing (environment "signing"). Only the v* tag caller passes true.
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  windows:
+    name: Installer (${{ inputs.sign && 'signed' || 'unsigned' }})
+    runs-on: windows-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.sign && 'signing' || '' }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      UV_NO_PROGRESS: "1"
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      SIGN: ${{ inputs.sign }}
+    steps:
+      - name: Check the OIDC permission matches the run
+        run: |
+          if ($env:SIGN -eq 'true') {
+            if (!$env:ACTIONS_ID_TOKEN_REQUEST_URL -or !$env:ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+              throw 'The signing job needs its GitHub OIDC permission.'
+            }
+          } elseif ($env:ACTIONS_ID_TOKEN_REQUEST_URL -or $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+            throw 'The unsigned job must have no GitHub OIDC permission.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "AZURE_CONFIG_DIR=$env:RUNNER_TEMP\azure"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "STAGE=$env:RUNNER_TEMP\stage"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # setup-uv no longer moves a major tag, so take the newest uv from its installer.
+      - name: uv (newest)
+        run: |
+          $dir = "$env:RUNNER_TEMP\uv"
+          $env:UV_INSTALL_DIR = $dir
+          $env:UV_NO_MODIFY_PATH = '1'
+          Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir
+          & "$dir\uv.exe" --version
+
+      - name: .NET SDK named by tray/global.json
+        if: hashFiles('tray/global.json') != ''
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: tray/global.json
+
+      - name: Inno Setup (newest 6.x)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          ./packaging/windows/build.ps1 -Phase fetch-inno -Dest "$env:RUNNER_TEMP\inno"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "DWM_ISCC=$env:RUNNER_TEMP\inno\ISCC.exe"
+
+      - name: Stage the private Python, the package and the tray app
+        run: |
+          if (Test-Path -LiteralPath tray) {
+            ./packaging/windows/build.ps1 -Phase stage -Stage $env:STAGE
+          } elseif ($env:SIGN -eq 'true') {
+            throw 'A signed build needs the tray app (tray/).'
+          } else {
+            Write-Host '::warning::No tray/ folder yet. Building without the tray app.'
+            ./packaging/windows/build.ps1 -Phase stage -Stage $env:STAGE -SkipTray
+          }
+
+      - name: List the first-party tray files
+        id: tray
+        if: inputs.sign
+        run: |
+          $files = @(Get-ChildItem -LiteralPath "$env:STAGE\tray" -File |
+            Where-Object { $_.Name -eq 'dos-win-mcp-tray.exe' -or $_.Name -like 'DosWinMcp*.dll' } |
+            ForEach-Object FullName)
+          if (!$files) { throw 'No first-party tray files to sign.' }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "files=$($files -join ',')"
+      - name: Azure login (tray)
+        if: inputs.sign
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the tray app
+        if: inputs.sign
+        uses: Azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ steps.tray.outputs.files }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Designs/OS
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+
+      - name: Write the Inno Setup uninstaller to sign
+        if: inputs.sign
+        run: |
+          ./packaging/windows/build.ps1 -Phase uninstaller -Stage $env:STAGE
+          $e32 = @(Get-ChildItem -LiteralPath "$env:STAGE\uninstaller" -Filter 'uninst-*.e32' -File)
+          if ($e32.Count -ne 1) { throw "Expected one uninstaller, found $($e32.Count)." }
+          # The signing tool picks the file type by extension.
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\uninstaller-sign" | Out-Null
+          Copy-Item -LiteralPath $e32[0].FullName "$env:RUNNER_TEMP\uninstaller-sign\uninstaller.exe"
+      - name: Azure login (uninstaller)
+        if: inputs.sign
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the uninstaller
+        if: inputs.sign
+        uses: Azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ runner.temp }}\uninstaller-sign\uninstaller.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Designs/OS
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Put the signed uninstaller back
+        if: inputs.sign
+        run: |
+          $e32 = @(Get-ChildItem -LiteralPath "$env:STAGE\uninstaller" -Filter 'uninst-*.e32' -File)
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP\uninstaller-sign\uninstaller.exe" $e32[0].FullName -Force
+
+      - name: Pack the installer
+        run: ./packaging/windows/build.ps1 -Phase pack -Stage $env:STAGE -Out dist -SignedUninstaller:($env:SIGN -eq 'true')
+
+      - name: Azure login (installer)
+        if: inputs.sign
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the installer
+        if: inputs.sign
+        uses: Azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\dos-win-mcp-setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Designs/OS
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+
+      - name: Verify signatures
+        run: |
+          $unsigned = if ($env:SIGN -eq 'true') { @() } else { @('-Unsigned') }
+          ./packaging/windows/verify-signatures.ps1 -Installer dist\dos-win-mcp-setup.exe -Stage $env:STAGE @unsigned
+
+      - name: Install and uninstall in quiet mode
+        run: |
+          $extra = @()
+          if (!(Test-Path -LiteralPath src\dos_win_mcp\__main__.py)) {
+            if ($env:SIGN -eq 'true') { throw 'A release needs the package CLI (src/dos_win_mcp/__main__.py).' }
+            Write-Host '::warning::The package has no CLI yet, so setup cannot register the service (exit code 9 accepted).'
+            $extra += '-AllowServiceErrors'
+          }
+          # The installed uninstaller and tray files: signed on a signing run, unsigned otherwise.
+          if ($env:SIGN -eq 'true') { $extra += '-Signed' }
+          ./packaging/windows/smoke-install.ps1 -Installer dist\dos-win-mcp-setup.exe -Mode quiet @extra
+
+      # From the final bytes, after signing and verification: the two files a release publishes.
+      - name: SHA256SUMS.txt
+        run: |
+          Push-Location dist
+          $files = @(Get-Item -LiteralPath dos-win-mcp-setup.exe) + @(Get-ChildItem -File -Filter 'dos_win_mcp-*.whl')
+          if ($files.Count -ne 2) { throw "Expected the installer and one wheel, found: $($files.Name -join ', ')" }
+          $files | Sort-Object Name | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -LiteralPath SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+          Pop-Location
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dos-win-mcp-setup${{ inputs.sign && '-signed' || '' }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
