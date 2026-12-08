@@ -651,31 +651,55 @@ end;
 { Run autostart and restart once with administrator rights. Windows asks the user. --expect-sid makes
   both refuse to act if the person who answers the prompt elevates as another account, whose task
   would then run this user's code. }
-function RestartElevated(Switch: String): Boolean;
+{ Run service commands (each like 'restart') once with administrator rights; Windows asks the user.
+  Returns what they printed, or '' when they did not run. Each passes --expect-sid, so it changes
+  nothing if the prompt is approved as another account. }
+function RunElevated(Commands: array of String): String;
 var
-  Code: Integer;
+  Code, I: Integer;
   Py, Logged, Params, Sid: String;
   Lines: AnsiString;
 begin
-  Result := False;
+  Result := '';
   Sid := TaskSid;
   if Sid = '' then begin
     Log('Not elevating: the service task''s owner is unknown (' + ServiceTask + ').');
     Exit;
   end;
   Py := '"' + PythonExe + '" -I -B -m dos_win_mcp ';
-  Logged := ExpandConstant('{tmp}\elevated-service.log');
-  Params := '/S /C "' + Py + ServiceArgs('autostart ' + Switch) + ' --json --expect-sid ' + Sid + ' >> "' +
-    Logged + '" 2>&1 & ' + Py + ServiceArgs('restart') + ' --json --expect-sid ' + Sid + ' >> "' + Logged + '" 2>&1"';
-  Result := ShellExec('runas', ExpandConstant('{cmd}'), Params, AppDir, SW_HIDE, ewWaitUntilTerminated, Code);
-  if not Result then Log('The elevated command did not run: ' + SysErrorMessage(Code));
-  if LoadStringFromFile(Logged, Lines) then begin
-    Log('Elevated service commands: ' + String(Lines));
-    if Pos('"wrong_user"', String(Lines)) > 0 then begin
-      AddError('Administrator rights were given for another account, so nothing was changed. ' +
-        'Run setup again and approve the prompt as ' + GetUserNameString + '.');
-      Result := False;
-    end;
+  Logged := AddBackslash(GetTempDir) + 'dos-win-mcp-elevated-' + IntToStr(GetCurrentProcessId) + '.log';
+  DeleteFile(Logged);
+  Params := '';
+  for I := 0 to GetArrayLength(Commands) - 1 do begin
+    if Params <> '' then Params := Params + ' & ';
+    Params := Params + Py + ServiceArgs(Commands[I]) + ' --json --expect-sid ' + Sid + ' >> "' + Logged + '" 2>&1';
+  end;
+  if not ShellExec('runas', ExpandConstant('{cmd}'), '/S /C "' + Params + '"', AppDir, SW_HIDE,
+                   ewWaitUntilTerminated, Code) then begin
+    Log('The elevated command did not run: ' + SysErrorMessage(Code));
+    Exit;
+  end;
+  if LoadStringFromFile(Logged, Lines) then Result := String(Lines);
+  DeleteFile(Logged);
+  Log('Elevated service commands: ' + Result);
+end;
+
+function WrongUserText: String;
+begin
+  Result := 'Administrator rights were given for another account, so nothing was changed. ' +
+    'Approve the prompt as ' + GetUserNameString + '.';
+end;
+
+{ Run autostart and restart once with administrator rights. }
+function RestartElevated(Switch: String): Boolean;
+var
+  Lines: String;
+begin
+  Lines := RunElevated(['autostart ' + Switch, 'restart']);
+  Result := Lines <> '';
+  if Pos('"wrong_user"', Lines) > 0 then begin
+    AddError(WrongUserText);
+    Result := False;
   end;
 end;
 
@@ -977,12 +1001,18 @@ begin
     end;
     { The CLI stops the service and deletes its scheduled task. }
     Msg := RunCli(ServiceArgs('remove'), Reply);
+    { A task registered from an elevated prompt needs an elevated command to delete it. }
+    if (Msg <> '') and (JsonField(Reply, 'error') = 'needs_admin') and not UninstallSilent and
+       (MsgBox('dos-win-mcp''s scheduled task was registered with administrator rights. To remove it, ' +
+          'Windows will ask once for administrator rights.', mbConfirmation, MB_OKCANCEL) = IDOK) then begin
+      Reply := RunElevated(['remove']);
+      if Pos('"wrong_user"', Reply) > 0 then Msg := WrongUserText
+      else if TaskCommand(ServiceTask) = '' then Msg := '';
+    end;
     if Msg <> '' then begin
       Log(Msg);
       if (ServiceTask = '') or (TaskCommand(ServiceTask) <> '') then
-        Issues := Issues + 'Could not remove the dos-win-mcp scheduled task ' + ServiceTask + ': ' + Msg +
-          ' If it was registered with administrator rights, run "dos-win-mcp service remove" from an elevated ' +
-          'prompt before uninstalling, or delete the task in Task Scheduler as an administrator.' + #13#10;
+        Issues := Issues + 'Could not remove the dos-win-mcp scheduled task ' + ServiceTask + ': ' + Msg + #13#10;
     end;
     RegDeleteValue(HKCU, RunKey, RunValue);
     SetUserPath(False, False);
