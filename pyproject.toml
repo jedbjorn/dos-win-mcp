@@ -7,6 +7,8 @@ name = "dos-win-mcp"
 version = "0.3.0"
 description = "Drive an interactive Windows test desktop over an SSH tunnel with MCP"
 requires-python = ">=3.10"
+# The table form, because setuptools before 77 rejects a plain SPDX string. setuptools includes LICENSE by default.
+license = {text = "MIT"}
 # Lower bounds, and at most a cap at the next major version. No minor-version caps.
 dependencies = [
   "mcp>=2.3,<3",
