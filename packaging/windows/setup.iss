@@ -402,6 +402,19 @@ begin
     Result := 'Quit the dos-win-mcp tray app (right-click its icon, then Quit), then retry.';
 end;
 
+{ FilesInUse, after giving a service that was just stopped, and its script worker, up to ten
+  seconds to exit: they take a moment after the port closes. }
+function FilesStillInUse: String;
+var
+  Tries: Integer;
+begin
+  for Tries := 1 to 40 do begin
+    Result := FilesInUse;
+    if Result = '' then Exit;
+    Sleep(250);
+  end;
+end;
+
 { Close the tray the way an installer closes any app: WM_CLOSE to its top-level window
   (taskkill without /F), then end it if it is still there after five seconds. }
 procedure CloseTray(var WasInMySession: Boolean);
@@ -838,7 +851,6 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Msg, Reply, OldPort: String;
-  Tries: Integer;
 begin
   Result := '';
   if not FolderIsOurs then begin
@@ -856,12 +868,7 @@ begin
     Msg := RunCli('service stop --port ' + OldPort, Reply);
     if Msg <> '' then Log('Stopping the installed service before the upgrade: ' + Msg);
   end;
-  { The service and its script worker take a moment to exit after the port closes. }
-  for Tries := 1 to 40 do begin
-    Result := FilesInUse;
-    if Result = '' then Break;
-    Sleep(250);
-  end;
+  Result := FilesStillInUse;
   if Result <> '' then begin
     Log(Result);
     { Leave things as they were: the service runs again, and the tray if it ran. }
@@ -928,7 +935,7 @@ begin
   Reason := RunCli(ServiceArgs('stop'), Reply);
   if Reason <> '' then Log(Reason);
   repeat
-    Reason := FilesInUse;
+    Reason := FilesStillInUse;
     Result := Reason = '';
     if Result then Exit;
     Log(Reason);
