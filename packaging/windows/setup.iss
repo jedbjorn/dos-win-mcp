@@ -444,7 +444,8 @@ begin
   App := AppDir;
   StringChangeEx(App, '\', '\\', True);
   SetArrayLength(Lines, 1);
-  Lines[0] := '{"mode": "' + ModeName + '", "version": "{#AppVersion}", "app": "' + App + '"}';
+  // The contract's record has mode and version; app and port are extra keys for readers that want them.
+  Lines[0] := '{"mode": "' + ModeName + '", "version": "{#AppVersion}", "app": "' + App + '", "port": ' + Port + '}';
   if not ForceDirectories(StateDir) or
      not SaveStringsToUTF8FileWithoutBOM(StateDir + '\install.json', Lines, False) then
     AddError('Could not write ' + StateDir + '\install.json.');
