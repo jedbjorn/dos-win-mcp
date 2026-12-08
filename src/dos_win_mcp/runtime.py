@@ -1,4 +1,4 @@
-"""One session-owned evidence store and one desktop worker at a time."""
+"""One session-owned evidence store and one desktop worker at a time, with the next one already loaded."""
 from __future__ import annotations
 
 import hashlib
@@ -72,10 +72,47 @@ class Runtime:
             """)
         finally:
             db.close()
+        self._waiting = self._standby()
+
+    def _start(self, run_id):
+        # The child inherits the interactive service user's environment and working directory.
+        return subprocess.Popen([sys.executable, "-m", "dos_win_mcp.worker", str(self.path), run_id or "-",
+                                 str(int(self.check_desktop))],
+                                stdin=subprocess.DEVNULL if run_id else subprocess.PIPE,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def _standby(self):
+        """Start the worker of the next run now, so that it has loaded by the time the run arrives."""
+        try:
+            return self._start(None)
+        except OSError:
+            return None
+
+    def _worker(self, run_id):
+        """Give the run to the waiting worker, or to a new one, and start the next one waiting."""
+        process, self._waiting = self._waiting, None
+        if process is not None:
+            try:
+                if process.poll() is not None:
+                    raise OSError("The waiting worker exited")
+                process.stdin.write(f"{run_id}\n".encode("ascii"))
+                process.stdin.close()
+            except OSError:
+                process.kill()
+                process.wait()
+                process = None
+        if process is None:
+            process = self._start(run_id)
+        self._waiting = self._standby()
+        return process
 
     def close(self):
         from .recording import shutdown
 
+        if self._waiting is not None:
+            self._waiting.kill()
+            self._waiting.wait()
         shutdown(self.path.parent)
         self._directory.cleanup()
 
@@ -142,11 +179,7 @@ class Runtime:
 
             error = None
             try:
-                # The child inherits the interactive service user's environment and working directory.
-                with subprocess.Popen([sys.executable, "-m", "dos_win_mcp.worker", str(self.path),
-                                       run_id, str(int(self.check_desktop))], stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+                with self._worker(run_id) as process:
                     try:
                         process.wait(timeout=max(0, timeout_ms / 1000 - (time.monotonic() - started)))
                     except subprocess.TimeoutExpired:

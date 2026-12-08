@@ -1,0 +1,70 @@
+{
+ "started_utc": "2026-12-08T07:34:46.297539+00:00",
+ "model": "sonnet",
+ "effort": "high",
+ "system_prompt": "You are operating a Windows 11 PC through the tools provided. Complete the user's task by working in the applications' user interfaces.\n\nRules:\n- Work only in the applications the task names. Leave every other window alone.\n- Do not read or change files, settings or system information directly with shell commands, file tools, registry tools or scripts. Driving the user interface with automation tools or scripts is fine, and so is starting an application by any means.\n- Nobody can answer questions. Decide for yourself.\n- When the task is complete, or you are certain you cannot complete it, end with a final message whose first line starts with 'RESULT:' followed by the values the task asked you to report, or 'done' if it asked for none.",
+ "limit_s": 600,
+ "budget_usd": 5.0,
+ "target": "cade08",
+ "tasks": [
+  {
+   "id": "fixture_table",
+   "kind": "fixture",
+   "skill": "read a data grid",
+   "prompt": "The window titled 'DOS Win MCP Trial' shows a table of disciplines. Report the precision listed for the Electrical discipline and the unit system listed for the Mechanical discipline."
+  },
+  {
+   "id": "fixture_units_dialog",
+   "kind": "fixture",
+   "skill": "drop-down list and modal dialog",
+   "prompt": "In the window titled 'DOS Win MCP Trial', set the 'Display units' drop-down list to Survey. Then click 'Open Project Units', report the message shown in the dialog that opens, and close that dialog with its Cancel button."
+  },
+  {
+   "id": "fixture_canvas_menu",
+   "kind": "fixture",
+   "skill": "pixel target and context menu",
+   "prompt": "The window titled 'DOS Win MCP Trial' contains a custom-drawn canvas with one solid blue rectangle on it. Left-click once inside the blue rectangle. Then right-click the canvas and choose 'Describe Canvas' from the menu that appears."
+  },
+  {
+   "id": "fixture_wait_counter",
+   "kind": "fixture",
+   "skill": "wait for a slow task, exact repeats",
+   "prompt": "In the window titled 'DOS Win MCP Trial', click 'Run Background Task' once. The task takes a few seconds, and the status text beside the button says when it is complete. Only after it is complete, click 'Increment Counter' exactly three times. Report the final status text and the final counter value."
+  },
+  {
+   "id": "notepad_replace",
+   "kind": "windows",
+   "skill": "edit and save in Notepad",
+   "prompt": "Notepad has the file minutes.txt open. Replace every occurrence of the word 'draft' with 'final' and save the file under the same name."
+  },
+  {
+   "id": "notepad_save_as",
+   "kind": "windows",
+   "skill": "start an app, type, use the Save As dialog",
+   "prompt": "Open Notepad and type these two lines exactly:\nSite visit confirmed\nBring the survey drawings\nThen save the document as 'visit.txt' in the folder C:\\showdown-work\\outbox."
+  },
+  {
+   "id": "explorer_rename",
+   "kind": "windows",
+   "skill": "rename a file and make a folder in File Explorer",
+   "prompt": "A File Explorer window is open on the folder C:\\showdown-work\\inbox. In that folder, rename 'report-draft.txt' to 'report-final.txt' and create a new folder named 'archive'."
+  },
+  {
+   "id": "settings_about",
+   "kind": "windows",
+   "skill": "navigate the Settings app and read values",
+   "prompt": "Open the Windows Settings app and go to System > About. Report the 'Device name' and the 'Installed RAM' shown on that page."
+  },
+  {
+   "id": "edge_portal_fix",
+   "kind": "browser",
+   "skill": "diagnose and repair browser settings from symptoms",
+   "prompt": "Microsoft Edge on this PC has several things wrong with it, and I don't know which settings cause them:\n1. Our project portal, http://127.0.0.1:8780/, which is open in Edge now, shows a red 'Portal could not start' message instead of the status board, and the site photo on that page is missing.\n2. Text on web pages is far too small.\n3. When I download a file, Edge never asks me where to save it.\nFind what is wrong in Edge's settings and fix it, so that the portal works fully, text is back to Edge's normal size, and Edge asks where to save every download. Work in the Edge window that is already open and do not start another one. Keep every other setting as it is: some other sites are blocked on purpose, and you must not reset Edge's settings. Report what was wrong."
+  }
+ ],
+ "contenders": [
+  "dos-win-mcp"
+ ],
+ "desktop_rules": "\n\nRules:\n- Do this with computer use: look at the screen and operate the applications through their user interfaces.\n- Work only in the applications the task names. Leave every other window alone.\n- Do not read or change files, settings or system information directly with shell commands, file tools, registry tools or scripts. Driving the user interface with automation tools or scripts is fine, and so is starting an application by any means.\n- Nobody can answer questions. Decide for yourself.\n- When the task is complete, or you are certain you cannot complete it, end with a final message whose first line starts with 'RESULT:' followed by the values the task asked you to report, or 'done' if it asked for none.",
+ "desktop_fixture_hint": " That window belongs to the program DosWinMcpTrial.exe."
+}

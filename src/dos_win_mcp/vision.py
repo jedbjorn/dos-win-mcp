@@ -103,10 +103,20 @@ def _capture_bounds(display: Bounds, target: Bounds | None, region: Sequence[int
     return bounds
 
 
-def _png(image: Image.Image) -> bytes:
+def _png(image: Image.Image, fast: bool = False) -> bytes:
+    """Encode an image. `fast` is for pixels kept to compare against, not to send: a larger file, sooner."""
     output = io.BytesIO()
-    image.save(output, format="PNG")
+    image.save(output, format="PNG", **({"compress_level": 1} if fast else {}))
     return output.getvalue()
+
+
+def _pixels(context, ref: str) -> Image.Image:
+    """The image behind a blob. The newest capture of this run is still in memory."""
+    image = getattr(context, "fresh_pixels", {}).get(ref)
+    if image is None:
+        with Image.open(io.BytesIO(context.get_blob(ref))) as stored:
+            image = stored.convert("RGB")
+    return image if image.mode == "RGB" else image.convert("RGB")
 
 
 def _mark_bounds(bounds, crop: Bounds, scale: tuple[float, float], size: Point) -> Bounds | None:
@@ -221,16 +231,17 @@ def capture(context, window=None, *, region=None, resize=None, fit=None, marks=N
                 or popups != window.popup_snapshot()):
             raise RuntimeError("Window geometry changed during capture")
 
-    native_ref = None
+    native_ref, native = None, image
     if image.size != size:
-        native_ref = context.put_blob(_png(image))
+        native_ref = context.put_blob(_png(image, fast=True))
         image = image.resize(size, Image.Resampling.LANCZOS)
     scale = size[0] / source_size[0], size[1] / source_size[1]
     legend = _legend(marks, crop, scale, size)
-    clean_png = _png(image)
+    clean_png = _png(image, fast=bool(legend))  # Sent only when nothing is marked.
     marked_png = _png(_annotate(image, legend)) if legend else clean_png
     clean_ref = context.put_blob(clean_png)
     marked_ref = context.put_blob(marked_png) if legend else clean_ref
+    context.fresh_pixels = {native_ref or clean_ref: native}  # For the comparison that often follows.
     metadata = {
         "target": window.ref if window is not None else None,
         "timestamp": timestamp,
@@ -320,11 +331,10 @@ def changed_box(context, before_id: str, after_id: str):
         return None
     if first == second:
         return False
-    with Image.open(io.BytesIO(context.get_blob(first))) as earlier, \
-            Image.open(io.BytesIO(context.get_blob(second))) as later:
-        if earlier.size != later.size:
-            return None
-        box = ImageChops.difference(earlier.convert("RGB"), later.convert("RGB")).getbbox()
+    earlier, later = _pixels(context, first), _pixels(context, second)
+    if earlier.size != later.size:
+        return None
+    box = ImageChops.difference(earlier, later).getbbox()
     if not box:
         return False
     width, height = after["metadata"]["dimensions"]

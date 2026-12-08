@@ -26,6 +26,20 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(second["data"], [False])
         self.assertNotEqual(first["run_id"], second["run_id"])
 
+    def test_each_run_gets_the_worker_that_was_already_waiting_and_a_lost_one_is_replaced(self):
+        waiting = self.runtime._waiting
+        first = self.runtime.execute("import os; emit.data(os.getpid())", {}, 5_000)
+        self.assertEqual((first["state"], first["data"]), ("completed", [waiting.pid]))
+        self.assertNotEqual(self.runtime._waiting.pid, waiting.pid)
+
+        lost = self.runtime._waiting
+        lost.kill()
+        lost.wait()
+        second = self.runtime.execute("import os; emit.data(os.getpid())", {}, 5_000)
+        self.assertEqual(second["state"], "completed", second)
+        self.assertNotIn(second["data"][0], (waiting.pid, lost.pid))
+        self.assertIsNone(self.runtime._waiting.poll())
+
     def test_failure_retains_emitted_data(self):
         run = self.runtime.execute("emit.data({'step': 'observed'}); raise ValueError('fixture failure')", {}, 5_000)
 

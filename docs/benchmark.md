@@ -1,6 +1,6 @@
 # Benchmark against other desktop agents
 
-`scripts/showdown.py` gives the same Windows tasks to several desktop-control contenders and checks each result from the machine's own state, never from what the agent says it did. It compares dos-win-mcp with [Windows-MCP](https://github.com/CursorTouch/Windows-MCP), [Terminator](https://github.com/mediar-ai/terminator) and, optionally, Claude Desktop's built-in computer use. [Read the results of the first run](evidence/showdown-pilot-1/README.md) and of [the three later passes of dos-win-mcp](evidence/showdown-pilot-2/README.md).
+`scripts/showdown.py` gives the same Windows tasks to several desktop-control contenders and checks each result from the machine's own state, never from what the agent says it did. It compares dos-win-mcp with [Windows-MCP](https://github.com/CursorTouch/Windows-MCP), [Terminator](https://github.com/mediar-ai/terminator) and, optionally, Claude Desktop's built-in computer use. [Read the results of the first run](evidence/showdown-pilot-1/README.md), of [three passes of dos-win-mcp with fitted images](evidence/showdown-pilot-2/README.md) and of [three passes of version 0.2.0](evidence/showdown-pilot-3/README.md).
 
 ## How a run works
 
@@ -33,6 +33,8 @@ Put the test portal and the faulty Edge profile on the target once. The command 
 python scripts/showdown.py --ssh cade08 --output shared/showdown/pilot-1 --provision-browser
 ```
 
+`cleanup-cade08.ps1` deletes `%LOCALAPPDATA%\showdown` with the portal, the Edge test profile and the compiled fixture in it. After a cleanup, run the command above again before the next pass. The harness creates its recording and log folders in that folder itself and compiles the fixture again on first use. Windows-MCP and Terminator are removed too, so reinstall them with the setup scripts before running them again. With `-IncludeDosWinMcp` the cleanup also removes dos-win-mcp and the copied `fixture.ps1`, so repeat steps 1 and 2.
+
 Run the three MCP servers, then Claude Desktop, which runs only when named.
 
 ```sh
@@ -49,6 +51,18 @@ python scripts/showdown_report.py shared/showdown/pilot-1
 ```
 
 It writes `summary.md` and `data/results.csv` in the same folder and appends `notes.md` if that file exists. `shared/` is ignored by Git. Recordings and transcripts can show account details, so review them before copying any into the repository.
+
+## Passes of dos-win-mcp alone
+
+Pilot-2 and pilot-3 measured changes to dos-win-mcp, so they ran it alone, three passes each, in folders of their own and with the default conditions. For pilot-3, a wheel built from the working tree was installed in the target's dos-win-mcp environment and the service was restarted. Its passes ran like this:
+
+```sh
+for n in 1 2 3; do
+  python scripts/showdown.py --ssh cade08 --output shared/showdown/pilot-3/run-$n --contenders dos-win-mcp
+done
+```
+
+That build was one line short of version 0.2.0: a `focus` action given `until` did not wait. No call in the three passes used one.
 
 ## Specific to the machine it ran on
 

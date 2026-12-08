@@ -18,8 +18,27 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent
+from pydantic import BaseModel, ConfigDict
 
 from .runtime import Runtime
+
+Action = Literal["click", "double_click", "right_click", "middle_click", "hover", "scroll", "set_text",
+                 "type", "key", "select", "toggle", "expand", "collapse", "invoke", "focus"]
+
+
+class Step(BaseModel):
+    """One step of an act call."""
+    model_config = ConfigDict(extra="forbid")
+    action: Action
+    mark: int | None = None
+    x: int | None = None
+    y: int | None = None
+    text: str | None = None
+    keys: list[str] | None = None
+    amount: int | None = None
+    horizontal: bool = False
+    until: Literal["settled", "changed"] | None = None
+
 
 LOOK = """\
 result = win.{verb}(**args)
@@ -71,8 +90,40 @@ async def connect(port):
 
 
 def build_server(runtime, port=8765):
-    mcp = MCPServer("dos-win-mcp", instructions=(
-        "Use observe to see the desktop or one window, and act to do one thing to a numbered control. "
+    kept = {}
+
+    @asynccontextmanager
+    async def lifespan(_):
+        """While relaying, keep one session to the desktop service open for every call."""
+        if runtime is not None:
+            yield
+            return
+        async with connect(port) as session:
+            kept["session"] = session
+            try:
+                yield
+            finally:
+                kept.clear()
+
+    async def relay(call):
+        """Send a call to the desktop service over the kept session.
+
+        A call that fails is not sent again, since its input may have arrived. The calls after it
+        connect for themselves.
+        """
+        session = kept.get("session")
+        if session is None:
+            async with connect(port) as session:
+                return await call(session)
+        try:
+            return await call(session)
+        except Exception:
+            kept.clear()
+            raise
+
+    mcp = MCPServer("dos-win-mcp", lifespan=lifespan, instructions=(
+        "Use observe to see the desktop or one window, and act to do one thing to a numbered control, "
+        "or several in one call with steps when you already know the next inputs. "
         "Use wait, or act with until, when something has to load, open, close or finish: the reply says "
         "whether it happened. "
         "Use execute_script with Python source for loops, bulk reads and checked workflows, "
@@ -87,9 +138,8 @@ def build_server(runtime, port=8765):
         """
         arguments = {key: value for key, value in arguments.items() if value is not None}
         if runtime is None:
-            async with connect(port) as session:
-                return await session.call_tool(verb, {"timeout_ms": timeout_ms, **arguments,
-                                                      **({"run_id": run_id} if run_id else {})})
+            return await relay(lambda session: session.call_tool(
+                verb, {"timeout_ms": timeout_ms, **arguments, **({"run_id": run_id} if run_id else {})}))
         run = await asyncio.to_thread(runtime.execute, LOOK.format(verb=verb), arguments,
                                       timeout_ms + extra_ms, run_id)
         brief = {"run_id": run["run_id"], "state": run["state"], "elapsed_ms": run["elapsed_ms"],
@@ -112,17 +162,15 @@ def build_server(runtime, port=8765):
     @mcp.resource(RUN, mime_type="application/json")
     async def run_result(run_id: str) -> str:
         if runtime is None:
-            async with connect(port) as session:
-                result = await session.read_resource(RUN.format(run_id=run_id))
-                return result.contents[0].text
+            result = await relay(lambda session: session.read_resource(RUN.format(run_id=run_id)))
+            return result.contents[0].text
         return json.dumps(await asyncio.to_thread(runtime.lookup, run_id))
 
     @mcp.resource(VIDEO, mime_type="video/mp4")
     async def recording_video(recording_id: str) -> bytes:
         if runtime is None:
-            async with connect(port) as session:
-                result = await session.read_resource(VIDEO.format(recording_id=recording_id))
-                return base64.b64decode(result.contents[0].blob, validate=True)
+            result = await relay(lambda session: session.read_resource(VIDEO.format(recording_id=recording_id)))
+            return base64.b64decode(result.contents[0].blob, validate=True)
         return await asyncio.to_thread(runtime.video, recording_id)
 
     @mcp.tool(description=(
@@ -133,10 +181,9 @@ def build_server(runtime, port=8765):
     async def execute_script(source: str, args: dict | None = None, timeout_ms: int = 15000,
                              run_id: str | None = None) -> CallToolResult:
         if runtime is None:
-            async with connect(port) as session:
-                return await session.call_tool("execute_script", {
-                    "source": source, "args": args or {}, "timeout_ms": timeout_ms, "run_id": run_id,
-                })
+            return await relay(lambda session: session.call_tool("execute_script", {
+                "source": source, "args": args or {}, "timeout_ms": timeout_ms, "run_id": run_id,
+            }))
         # A transport cancellation may drop this await. The worker and its journal live
         # in the interactive service until completion or the caller's deadline.
         run = await asyncio.to_thread(runtime.execute, source, args or {}, timeout_ms, run_id)
@@ -169,25 +216,32 @@ def build_server(runtime, port=8765):
         "(e.g. [\"Ctrl+S\"]), amount for scroll in wheel notches (negative scrolls down). The reply gives the "
         "outcome (done, changed when the frame was stale and nothing was sent, or rejected), what changed, "
         "and a new observation: of the same window, or of a dialog or window that took the foreground. "
-        "after picks its image: full, changed (only the pixels that changed), text or none. "
+        "To do several things in one call, pass steps in place of action: a list of {action, mark or x and y, "
+        "text, keys, amount, until}, sent in order against the same frame, with one observation after the "
+        "last. Use steps whenever you already know the next inputs, such as filling several fields and "
+        "pressing a button, or a shortcut followed by typing in the dialog it opens: key and type steps "
+        "without a target go to whichever window of the application holds the foreground by then. A step "
+        "that cannot be sent, or whose own until is not met, stops the rest, and sent lists the steps that "
+        "were sent. "
+        "after picks the image: full, changed (only the pixels that changed), text or none. "
         "For an action that takes time, pass until: settled waits until the screen is quiet and the "
         "application responsive, changed waits for a visible effect first. The reply's wait object then "
         "says whether that was met within wait_ms, and whether anything changed."
     ))
-    async def act(action: Literal[
-                      "click", "double_click", "right_click", "middle_click", "hover", "scroll", "set_text",
-                      "type", "key", "select", "toggle", "expand", "collapse", "invoke", "focus"],
+    async def act(action: Action | None = None, steps: list[Step] | None = None,
                   frame_id: str | None = None, mark: int | None = None, x: int | None = None,
                   y: int | None = None, window: str | None = None, text: str | None = None,
                   keys: list[str] | None = None, amount: int | None = None, horizontal: bool = False,
                   after: Literal["full", "changed", "text", "none"] = "full",
                   until: Literal["settled", "changed"] | None = None, wait_ms: int = 30000,
                   run_id: str | None = None, timeout_ms: int = 15000) -> CallToolResult:
+        waits = bool(until) + sum(bool(step.until) for step in steps or ())
         return await look("act", {"action": action, "frame_id": frame_id, "mark": mark, "x": x, "y": y,
+                                  "steps": [step.model_dump(exclude_defaults=True) for step in steps] if steps else None,
                                   "window": window, "text": text, "keys": keys, "amount": amount,
-                                  "horizontal": horizontal, "after": after, "until": until,
-                                  "wait_ms": wait_ms if until else None},
-                          timeout_ms, run_id, extra_ms=wait_ms if until else 0)
+                                  "horizontal": horizontal or None, "after": after, "until": until,
+                                  "wait_ms": wait_ms if waits else None},
+                          timeout_ms, run_id, extra_ms=wait_ms * waits)
 
     @mcp.tool(description=(
         "Wait for something to happen on the Windows desktop, then look. Returns as soon as it happens, "
@@ -205,7 +259,7 @@ def build_server(runtime, port=8765):
     async def wait(until: Literal["settled", "changed", "window", "closed", "text", "gone"] = "settled",
                    frame_id: str | None = None, window: str | None = None, title: str | None = None,
                    text: str | None = None, region: list[int] | None = None,
-                   after: Literal["full", "changed", "text", "none"] = "full", quiet_ms: int = 600,
+                   after: Literal["full", "changed", "text", "none"] = "full", quiet_ms: int = 400,
                    timeout_ms: int = 30000) -> CallToolResult:
         return await look("wait", {"until": until, "frame_id": frame_id, "window": window, "title": title,
                                    "text": text, "region": region, "after": after, "quiet_ms": quiet_ms,

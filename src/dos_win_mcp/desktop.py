@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 from functools import lru_cache
+from itertools import islice
 import math
 import secrets
 import sys
@@ -514,8 +515,8 @@ class Desktop:
         assert_interactive()
         return observe(self, window, **options)
 
-    def act(self, action, **options):
-        """Do one thing to a control, point or window seen in an observation, then look again."""
+    def act(self, action=None, **options):
+        """Do one thing, or several `steps`, to controls, points or a window seen in an observation, then look again."""
         from .interact import act
 
         assert_interactive()
@@ -551,6 +552,13 @@ class Desktop:
 
 _UIA_CALL_MS = 1000
 _UIA_MIN_TIMEOUT_MS = 50
+_BATCH_MS = 1000  # The most one batched read may take before the scan goes back to single calls.
+_SLOW_BATCH_MS = 400
+# UI Automation property ids. A scan reads the first four for every control in one call per parent.
+_SCANNED = {"role": 30003, "name": 30005, "bounds": 30001, "visible": 30022}
+_DESCRIBED = {**_SCANNED, "runtime_id": 30000, "automation_id": 30011, "class_name": 30012, "enabled": 30010,
+              "value": (30045, 30047, 30093),  # Value, RangeValue, LegacyIAccessible
+              "selected": 30079, "toggle_state": 30086, "expand_state": 30070}
 _QUERY_MS = 2500
 _DEFAULT_FIELDS = ("ref", "name", "role", "automation_id", "bounds")
 _UIA_PROPERTIES = {
@@ -598,6 +606,22 @@ class _UIAutomation:
         self.pattern_ids = pattern_ids
         self.com_error = comtypes.COMError
         self.timeout_ms = None
+        try:
+            # Cache requests let the provider answer for many controls, or many properties, in one call.
+            self.scanned = self._request(_SCANNED.values(), 2)  # TreeScope_Children
+            self.listed = self._request((), 2)
+            self.described = self._request(_DESCRIBED.values(), 1)  # TreeScope_Element
+        except self.com_error:
+            self.scanned = self.listed = self.described = None
+
+    def _request(self, properties, scope):
+        request = self.client.CreateCacheRequest()
+        for entry in properties:
+            for property_id in entry if isinstance(entry, tuple) else (entry,):
+                request.AddProperty(property_id)
+        request.TreeScope = scope
+        request.TreeFilter = self.client.ControlViewCondition  # The view the walker shows.
+        return request
 
     def call(self, deadline, function, *args):
         remaining_ms = math.floor((deadline - time.monotonic()) * 1000)
@@ -633,17 +657,51 @@ class _UIAutomation:
             return self.call(deadline, pointer.QueryInterface, interface)
         return None
 
-    def walk(self, parent, deadline, max_depth, ancestors=()):
+    def _batch(self, parent, deadline, request, state):
+        """Read the children of a control in one provider call. None when it has to be done singly.
+
+        A provider that rejects the call, or takes long over it, is read one control at a time from
+        then on: Revit needs seconds for a single answer, and a scan has to stop at its budget with
+        what it reached.
+        """
+        started = time.monotonic()
+        limit = min(deadline, started + _BATCH_MS / 1000)
+        try:
+            array = self.call(limit, parent.BuildUpdatedCache, request).GetCachedChildren()
+            elements = [array.GetElement(index) for index in range(array.Length)] if array else []
+        except _ProviderDeadline:
+            if limit >= deadline:
+                raise
+            elements = None
+        except (UIAError, self.com_error):
+            elements = None
+        if elements is None or time.monotonic() - started > _SLOW_BATCH_MS / 1000:
+            state["batch"] = False
+        return elements
+
+    def children(self, parent, deadline, state, properties=True):
+        """Yield the control-view children of an element, each with the fields its cache holds."""
+        request = self.scanned if properties else self.listed
+        if state["batch"] and request is not None:
+            elements = self._batch(parent, deadline, request, state)
+            if elements is not None:
+                cached = frozenset(_SCANNED) if properties else frozenset()
+                for element in elements:
+                    yield element, cached
+                return
+        element = self.call(deadline, self.walker.GetFirstChildElement, parent)
+        while element:
+            yield element, frozenset()
+            element = self.call(deadline, self.walker.GetNextSiblingElement, element)
+
+    def walk(self, parent, deadline, max_depth, ancestors=(), state=None):
         if len(ancestors) == max_depth:
             return
-        element = self.call(deadline, self.walker.GetFirstChildElement, parent)
-        child_index = 0
-        while element:
-            reading = _ControlReading(self, element, deadline, child_index, ancestors)
+        state = {"batch": True} if state is None else state
+        for child_index, (element, cached) in enumerate(self.children(parent, deadline, state)):
+            reading = _ControlReading(self, element, deadline, child_index, ancestors, cached)
             yield reading
-            yield from self.walk(element, deadline, max_depth, (*ancestors, reading))
-            element = self.call(deadline, self.walker.GetNextSiblingElement, element)
-            child_index += 1
+            yield from self.walk(element, deadline, max_depth, (*ancestors, reading), state)
 
 
 @lru_cache(maxsize=1)
@@ -652,17 +710,63 @@ def _uia():
 
 
 class _ControlReading:
-    def __init__(self, backend, element, deadline, child_index, ancestors):
+    def __init__(self, backend, element, deadline, child_index, ancestors, cached=frozenset()):
         self.backend = backend
         self.element = element
         self.deadline = deadline
         self.child_index = child_index
         self.ancestors = ancestors
+        self.cached = cached  # Fields the element already holds, read without a provider call.
         self.values = {}
         self.patterns = {}
 
     def prop(self, element, name):
         return self.backend.call(self.deadline, getattr, element, name)
+
+    def describe(self):
+        """Read everything a listed control is described by in one provider call, where it allows that."""
+        request = self.backend.described
+        if request is None or self.cached >= _DESCRIBED.keys():
+            return
+        try:
+            self.element = self.backend.call(self.deadline, self.element.BuildUpdatedCache, request)
+            self.cached = frozenset(_DESCRIBED)
+        except UIAError:
+            pass  # Each field is then read on its own.
+
+    def _held(self, field):
+        element = self.element
+        if field == "role":
+            role_id = element.CachedControlType
+            return self.backend.role_ids.get(role_id, str(role_id))
+        if field == "name":
+            return element.CachedName
+        if field == "bounds":
+            rect = element.CachedBoundingRectangle
+            return [rect.left, rect.top, rect.right, rect.bottom]
+        if field == "visible":
+            return not element.CachedIsOffscreen
+        if field == "automation_id":
+            return element.CachedAutomationId
+        if field == "class_name":
+            return element.CachedClassName
+        if field == "enabled":
+            return bool(element.CachedIsEnabled)
+        if field == "runtime_id":
+            return element.GetCachedPropertyValue(_DESCRIBED[field])
+        if field == "value":
+            # Without the pattern a provider answers with a marker object in place of a value.
+            for property_id in _DESCRIBED[field]:
+                value = element.GetCachedPropertyValueEx(property_id, True)
+                if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                    return value
+            return None
+        value = element.GetCachedPropertyValueEx(_DESCRIBED[field], True)
+        if field == "selected":
+            return value if isinstance(value, bool) else None
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+        return _EXPAND_STATES[value] if field == "expand_state" else value
 
     def pattern(self, name):
         if name not in self.patterns:
@@ -675,6 +779,11 @@ class _ControlReading:
         return self.values[field]
 
     def _read(self, field):
+        if field in self.cached:
+            try:
+                return self._held(field)
+            except (self.backend.com_error, IndexError):
+                pass  # The cache does not hold it after all.
         if field in _UIA_PROPERTIES:
             value = self.prop(self.element, _UIA_PROPERTIES[field])
             return bool(value) if field in _STATE_FIELDS else value
@@ -718,12 +827,22 @@ class _ControlReading:
         return all(_matches(self.read(key), value) for key, value in selectors.items())
 
     def identity(self):
+        self.describe()
+        runtime_id = None
+        if "runtime_id" in self.cached:
+            try:
+                runtime_id = self._held("runtime_id")
+            except self.backend.com_error:
+                pass
+        if runtime_id is None:
+            runtime_id = self.backend.call(self.deadline, self.element.GetRuntimeId)
         identity = {
             "path": [ancestor.child_index for ancestor in self.ancestors] + [self.child_index],
-            "runtime_id": list(self.backend.call(self.deadline, self.element.GetRuntimeId) or ()),
+            "runtime_id": list(runtime_id or ()),
             "role": self.read("role"),
-            "automation_id": self.read("automation_id"),
-            "class_name": self.read("class_name"),
+            # A provider reports an empty text as either an empty string or nothing.
+            "automation_id": self.read("automation_id") or "",
+            "class_name": self.read("class_name") or "",
         }
         if not identity["runtime_id"]:
             # Some providers (WinForms menus, for one) issue no runtime ID. Their name stands in.
@@ -956,21 +1075,19 @@ class Window:
         try:
             parent = self._root(backend, deadline)
             ancestors = []
+            state = {"batch": True}
             for child_index in identity["path"]:
-                child = backend.call(deadline, backend.walker.GetFirstChildElement, parent)
-                for _ in range(child_index):
-                    if not child:
-                        break
-                    child = backend.call(deadline, backend.walker.GetNextSiblingElement, child)
+                children = backend.children(parent, deadline, state, properties=False)
+                child, cached = next(islice(children, child_index, None), (None, None))
                 if not child:
                     break
-                reading = _ControlReading(backend, child, deadline, child_index, tuple(ancestors))
+                reading = _ControlReading(backend, child, deadline, child_index, tuple(ancestors), cached)
                 parent = child
                 ancestors.append(reading)
             else:
                 actual = reading.identity()
-                if all(identity.get(key) == value for key, value in actual.items()):
-                    return Element(self, ref, child)
+                if all((identity.get(key) or "") == (value or "") for key, value in actual.items()):
+                    return Element(self, ref, reading.element)
         except _ProviderDeadline as error:
             raise UIAError("The provider timed out while locating the control.", element_ref=ref) from error
         raise StaleElementError("The referenced control moved, closed or was replaced.", element_ref=ref)

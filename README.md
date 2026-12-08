@@ -34,6 +34,16 @@ Call `observe` with no arguments for the open windows, then `observe` with a win
 {"action": "click", "frame_id": "<frame_id from observe>", "mark": 14}
 ```
 
+When you already know the next inputs, send them in one call as `steps` in place of `action`. One observation follows the last step.
+
+```json
+{"frame_id": "<frame_id from observe>", "steps": [
+  {"action": "set_text", "mark": 4, "text": "draft"},
+  {"action": "set_text", "mark": 5, "text": "final"},
+  {"action": "click", "mark": 9}
+]}
+```
+
 When a step takes time, add `"until": "settled"` to the `act` call, or call `wait` afterward. The reply reports whether the screen changed and settled within the limit.
 
 ```json
@@ -58,6 +68,8 @@ The release also passed all 30 fixture runs at 100% and 150% display scaling. In
 
 On December 7, 2026, the `observe`, `act` and `wait` tools passed 36 of 36 fixture runs at each of 100% and 150% scaling. A single call that waits for nothing took 352 to 1,572 ms.
 
+On December 8, 2026, with the changes in version 0.2.0, the tools passed the same 36 fixture runs at 100% scaling. 150% was not rerun. A single call that waits for nothing took 128 to 719 ms, with a median of 534 ms. The next script worker is now started and loaded before the call arrives, a window's controls are read one level per UI Automation call, and `attach` keeps one session open to the desktop service.
+
 - [Watch the 5.7-second fixture dialog recording](docs/evidence/fixture-dialog.mp4)
 - [Read the original MVP specification](docs/mvp-specification.md)
 
@@ -67,15 +79,18 @@ On December 7 and 8, 2026, we gave nine Windows tasks to dos-win-mcp, Windows-MC
 
 | Contender | Passed | Total time | Tool calls | Cost |
 | --- | ---: | ---: | ---: | ---: |
-| dos-win-mcp | 27/27 | 226 s | 80 | $0.72 |
+| dos-win-mcp | 27/27 | 185 s | 57 | $0.58 |
 | Windows-MCP | 9/9 | 239 s | 141 | $0.91 |
 | Terminator | 9/9 | 715 s | 164 | $2.20 |
 | Claude Desktop | 7/9 | 317 s | 66 | ~$2.61 |
 
-The dos-win-mcp row is the mean of three passes on December 8, and the others are one pass each on December 7. dos-win-mcp passed every run, used 43% fewer tool calls than Windows-MCP, cost 21% less and took about the same time. On the Edge task, which hunts through settings pages, the two cost the same ($0.35), and dos-win-mcp took 101 s to Windows-MCP's 93 s. Terminator passed every task but took three times as long. Both Claude Desktop failures came from its own access limits: Edge is granted view-only and File Explorer left-click only. Its cost is worked out from token counts, since it ran on a subscription.
+The dos-win-mcp row is the mean of three passes on December 8 with the changes of version 0.2.0. The others are one pass each on December 7 and were not rerun, so the rows are not like-for-like. dos-win-mcp passed every run, used 60% fewer tool calls than Windows-MCP and cost 36% less. Its three passes took 182, 183 and 190 s, against Windows-MCP's single pass of 239 s. On the Edge task, which hunts through settings pages, dos-win-mcp averaged 90 s and $0.31 to Windows-MCP's 93 s and $0.35. Terminator passed every task but took three times as long. Both Claude Desktop failures came from its own access limits: Edge is granted view-only and File Explorer left-click only. Its cost is worked out from token counts, since it ran on a subscription.
 
-In the first run dos-win-mcp cost $1.00, more than Windows-MCP, because it sent every screenshot at the laptop's 150% scaling. It now sends a window at the size a display at 100% scaling would show it, and the December 8 passes measure that change. Passes of dos-win-mcp ranged from $0.62 to $0.78 and from 206 s to 245 s. The other contenders have one run per cell, so differences of a few seconds are noise. Four tasks use this project's own fixture, which dos-win-mcp was developed against. Five tasks were rerun for all contenders after a harness fault that started the task windows elevated. Claude Desktop was told the fixture's program name, which the others did not need. Windows-MCP ran with `--no-control`.
+Earlier builds of dos-win-mcp measured higher. In the first run, on December 7, it cost $1.00, more than Windows-MCP, because it sent every screenshot at the laptop's 150% scaling. After it began sending a window at the size a display at 100% scaling would show, three passes on December 8 averaged 226 s, 80 tool calls and $0.72, and ranged from 206 to 245 s and $0.62 to $0.78. Version 0.2.0 then made each call quicker and let `act` take a list of `steps`. Across its three passes the model sent 118 steps in 36 of its 105 `act` calls, though no task prompt asked for it. As the server timed them, the median `act` with a wait and a full look went from 1,618 to 1,143 ms, and the median `observe` of a window from 448 to 198 ms. File Explorer's rename task went from 19.8 s and 9 calls to 11.0 s and 3. The Edge task went from 101 to 90 s, within the 81 to 118 s that the earlier passes spanned. The new passes cost $0.57 to $0.61. They ran on a build one line short of 0.2.0, which did not wait after a `focus` action given `until`. No call in the passes used that.
 
-- [Read the December 8 passes of dos-win-mcp](docs/evidence/showdown-pilot-2/README.md)
+The other contenders have one run per cell, so differences of a few seconds are noise. Four tasks use this project's own fixture, which dos-win-mcp was developed against. Five tasks were rerun for all contenders after a harness fault that started the task windows elevated. Claude Desktop was told the fixture's program name, which the others did not need. Windows-MCP ran with `--no-control`.
+
+- [Read the passes of version 0.2.0](docs/evidence/showdown-pilot-3/README.md)
+- [Read the earlier passes with fitted images](docs/evidence/showdown-pilot-2/README.md)
 - [Read the full results, notes and recordings of the first run](docs/evidence/showdown-pilot-1/README.md)
 - [Run the benchmark](docs/benchmark.md)

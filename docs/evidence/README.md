@@ -79,11 +79,35 @@ Revit started behind three real add-in failure dialogs. One `act` call each (abo
 
 With a project open, Revit's UI Automation tree took 33 to 42 seconds to read in full (736 elements, in one cached request), so a control listing of that window is impractical. `observe` returns the 1920 × 1040 screenshot alone in 0.5 seconds with the scan skipped, or with the controls reached in four seconds. A click by pixel on the Wall drop-down arrow opened the ribbon popup, which was detected and numbered in 3.6 seconds, including disabled items. A hover over a numbered item showed Revit's tooltip, which was correctly left out of the popups. Keys and pixel clicks on that window took 0.7 to 1.0 seconds. Revit closed afterward with no project saved.
 
+## Faster calls and several steps per act
+
+On December 8, 2026, we checked version 0.2.0's changes on the same VM with the working tree of branch `faster-calls`, installed as a wheel. The change shortens the default quiet window of a settled wait from 600 to 400 ms. The service keeps the next script worker started and loaded, so a call no longer waits for the interpreter and its imports. A look reads a window's controls one level per UI Automation call and encodes the PNGs kept only for comparison at a faster, lower compression level. `attach` keeps one session open to the service. `act` takes a list of `steps` and returns one observation after the last. Only 100% display scale was tested. 150% was not rerun.
+
+The smoke check passed, and the fixture trial passed all 36 runs. Its 54 `observe` and `act` calls that wait for nothing took 128 to 719 ms on the client, with a median of 534 ms and a 90th percentile of 661 ms. On December 7 such calls had taken 352 to 1,572 ms, with a median of 940 ms, across both scales.
+
+Single calls, with pauses between them like a model's, took these times before and after the change:
+
+| Call | Before | After |
+| --- | ---: | ---: |
+| `observe` with no window, listing the desktop | 281 ms | about 35 ms |
+| `observe` of Notepad | about 400 ms | about 180 ms |
+| `act` key press with a full look | about 560 ms | about 380 ms |
+| `act` key press with `until: "settled"` | about 1,100 ms | about 600 ms |
+| `observe` of an Explorer window on `System32`, a long list | about 1,700 ms | about 950 ms |
+
+An `act` key press with `after: "none"` took about 40 ms.
+
+Reading the controls of that Explorer window took 954 ms with one UI Automation call per element, 696 ms with one cached read per parent, and 430 ms with one cached read of the whole subtree. The per-parent read is the one used. The whole-subtree read was rejected because a slow provider can take tens of seconds for a whole tree, as Revit did on December 7, and one call cannot be stopped part-way at the scan budget. A provider that rejects a per-parent read, or takes more than 400 ms over one, is read one control at a time from then on.
+
+A five-step `act` call opened Notepad's Replace dialog and typed into it. The key and type steps after the one that opened the dialog went to the dialog. `attach` now makes one HTTP request per call after a single handshake, where it connected anew for every call before. Revit was not retested with this change.
+
 ## Comparison with other desktop agents
 
 On December 7, 2026, a separate benchmark gave nine tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's computer use on a Windows 11 laptop, not W10C. dos-win-mcp and Windows-MCP each passed 9/9 in 239 s, Terminator 9/9 in 715 s and Claude Desktop 7/9 in 317 s. One run per cell, so small differences are noise. [Read the report, notes, result data, recordings and transcripts](showdown-pilot-1/README.md). The folder lists what was left out for privacy.
 
-In that run dos-win-mcp cost $1.00 against Windows-MCP's $0.91, because it sent screenshots at the laptop's 150% scaling. On December 8, after it began sending a window at the size a display at 100% scaling would show, three more passes of dos-win-mcp all passed 9/9 and averaged 226 s and $0.72. [Read the three passes](showdown-pilot-2/README.md). [Run the benchmark](../benchmark.md).
+In that run dos-win-mcp cost $1.00 against Windows-MCP's $0.91, because it sent screenshots at the laptop's 150% scaling. On December 8, after it began sending a window at the size a display at 100% scaling would show, three more passes of dos-win-mcp all passed 9/9 and averaged 226 s and $0.72. [Read the three passes](showdown-pilot-2/README.md).
+
+Later on December 8, three passes with the changes described in [Faster calls and several steps per act](#faster-calls-and-several-steps-per-act), on the same laptop, all passed 9/9 and averaged 185 s, 57 tool calls and $0.58, against 226 s, 80 calls and $0.72 before. The model used `steps` in 36 of its 105 `act` calls. The other contenders were not rerun. [Read the three passes](showdown-pilot-3/README.md). [Run the benchmark](../benchmark.md).
 
 ## Reproduce the paired table read
 

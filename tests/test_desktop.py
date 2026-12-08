@@ -1,4 +1,5 @@
 import json
+from functools import partial
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -227,8 +228,9 @@ class DesktopTest(unittest.TestCase):
             GetFirstChildElement=lambda parent: menu[0],
             GetNextSiblingElement=lambda item: (menu[menu.index(item) + 1:] or [None])[0],
         )
-        automation = SimpleNamespace(walker=walker, role_ids={50011: "MenuItem"},
-                                     call=lambda deadline, function, *args: function(*args))
+        automation = SimpleNamespace(walker=walker, role_ids={50011: "MenuItem"}, scanned=None, listed=None,
+                                     described=None, call=lambda deadline, function, *args: function(*args))
+        automation.children = partial(desktop._UIAutomation.children, automation)
 
         def walk(root, deadline, depth):
             return (desktop._ControlReading(automation, item, deadline, index, ()) for index, item in enumerate(menu))
@@ -244,6 +246,90 @@ class DesktopTest(unittest.TestCase):
             menu[2].runtime_id = ()
             with self.assertRaises(desktop.StaleElementError):
                 self.window.element(refs[2])
+
+    def test_a_scan_reads_each_level_in_one_provider_call_and_falls_back_to_single_calls(self):
+        calls = []
+
+        class Control:
+            """A control that answers a cache request for its children, as a provider does."""
+
+            def __init__(self, name, role, children=(), value=None, rejects=False):
+                self.name, self.role, self.kids, self.value, self.rejects = name, role, list(children), value, rejects
+                self.CurrentName, self.CurrentControlType = name, role
+                self.CurrentAutomationId, self.CurrentClassName, self.CurrentIsEnabled = name.lower(), "", True
+                self.CachedName, self.CachedControlType, self.CachedIsOffscreen = name, role, False
+                self.CachedAutomationId, self.CachedClassName, self.CachedIsEnabled = name.lower(), "", True
+                self.CachedBoundingRectangle = SimpleNamespace(left=1, top=2, right=3, bottom=4)
+
+            def BuildUpdatedCache(self, request):
+                calls.append((request, self.name))
+                if self.rejects:
+                    error = OSError("The provider does not build caches")
+                    error.hresult = -2147467263  # E_NOTIMPL
+                    raise error
+                return self
+
+            def GetCachedChildren(self):
+                return SimpleNamespace(Length=len(self.kids), GetElement=self.kids.__getitem__) if self.kids else None
+
+            def GetCachedPropertyValue(self, property_id):
+                return (7, self.role)
+
+            def GetCachedPropertyValueEx(self, property_id, ignore_default):
+                return self.value if property_id == 30045 else object()
+
+            def GetRuntimeId(self):
+                calls.append(("live", self.name))
+                return (7, self.role)
+
+        def tree(rejects=False):
+            items = [Control(f"Item {index}", 50007) for index in range(3)]
+            return Control("Root", 50032, [Control("Toolbar", 50021, [Control("Save", 50000)]),
+                                           Control("List", 50008, items, rejects=rejects),
+                                           Control("Name", 50004, value="draft")])
+
+        def provider():
+            automation = desktop._UIAutomation.__new__(desktop._UIAutomation)
+            automation.client, automation.timeout_ms, automation.com_error = SimpleNamespace(), None, OSError
+            automation.role_ids = {50000: "Button", 50004: "Edit", 50007: "ListItem", 50008: "List", 50021: "ToolBar"}
+            automation.scanned, automation.listed, automation.described = "scan", "list", "describe"
+            automation.walker = SimpleNamespace(
+                GetFirstChildElement=lambda parent: calls.append(("first", parent.name)) or (parent.kids or [None])[0],
+                GetNextSiblingElement=lambda item: calls.append(("next", item.name)) or next(
+                    (group[group.index(item) + 1:] or [None])[0] for group in groups if item in group),
+            )
+            return automation
+
+        root = tree()
+        groups = [root.kids, root.kids[0].kids, root.kids[1].kids]
+        automation = provider()
+        names = [(len(reading.ancestors), reading.read("role"), reading.read("name"), reading.read("bounds"))
+                 for reading in automation.walk(root, desktop._deadline(5000), 12)]
+        self.assertEqual([row[:3] for row in names], [
+            (0, "ToolBar", "Toolbar"), (1, "Button", "Save"), (0, "List", "List"), (1, "ListItem", "Item 0"),
+            (1, "ListItem", "Item 1"), (1, "ListItem", "Item 2"), (0, "Edit", "Name")])
+        self.assertEqual(names[0][3], [1, 2, 3, 4])
+        self.assertEqual({request for request, _ in calls}, {"scan"})  # No property was read on its own.
+        self.assertEqual(len(calls), 8)  # One call for each control and the root, to read its children.
+
+        with patch.object(desktop, "_uia", return_value=automation), patch.object(self.window, "_root",
+                                                                                  return_value=root):
+            del calls[:]
+            page = self.window.query(role="Edit", fields=["ref", "value", "enabled"])
+            self.assertEqual([(row["value"], row["enabled"]) for row in page], [("draft", True)])
+            self.assertEqual([call for call in calls if call[0] != "scan"], [("describe", "Name")])
+            item = self.window.query(name="Item 2", fields=["ref"])[0]["ref"]
+            del calls[:]
+            self.assertIs(self.window.element(item)._element, root.kids[1].kids[2])
+            self.assertEqual(calls, [("list", "Root"), ("list", "List"), ("describe", "Item 2")])
+
+            # A provider that rejects the batched read is walked one control at a time, with the same result.
+            root.kids[1].rejects = True
+            del calls[:]
+            self.assertEqual([row["name"] for row in self.window.query(role="ListItem", fields=["name"])],
+                             ["Item 0", "Item 1", "Item 2"])
+            self.assertIn(("first", "List"), calls)
+            self.assertNotIn(("scan", "Name"), calls)  # Single calls from the rejection onwards.
 
     def test_uia_does_not_request_an_unsupported_timeout(self):
         provider = desktop._UIAutomation.__new__(desktop._UIAutomation)
