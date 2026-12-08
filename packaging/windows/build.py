@@ -357,8 +357,12 @@ def fetch_inno(dest: Path) -> Path:
             raise BuildError(f"SHA-256 mismatch for {asset['name']}.")
         print(f"Inno Setup {version}: SHA-256 {digest} verified.")
         if WINDOWS:
+            # Windows PowerShell started from PowerShell 7 inherits its PSModulePath and then cannot
+            # load its own Microsoft.PowerShell.Security; give it its default module path.
+            clean = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
             status = run("powershell", "-NoProfile", "-Command",
-                         f"(Get-AuthenticodeSignature -LiteralPath '{exe}').Status", capture=True).stdout.strip()
+                         f"(Get-AuthenticodeSignature -LiteralPath '{exe}').Status", capture=True,
+                         env=clean).stdout.strip()
             if status != "Valid":
                 raise BuildError(f"{asset['name']} has no valid Authenticode signature ({status}).")
         dest.mkdir(parents=True, exist_ok=True)

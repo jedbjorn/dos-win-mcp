@@ -51,6 +51,15 @@ def codex_cli() -> str | None:
     return shutil.which("codex")
 
 
+def windows_powershell_env() -> dict[str, str]:
+    """This environment without PSModulePath, for Windows PowerShell.
+
+    Started from PowerShell 7, Windows PowerShell inherits its module path and then cannot load its
+    own modules, such as Appx; without the variable it uses its defaults.
+    """
+    return {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+
+
 def chatgpt_installed() -> bool:
     """Whether the ChatGPT desktop app (Store package ``OpenAI.Codex``) is installed for this user."""
     if sys.platform != "win32":
@@ -76,6 +85,7 @@ def chatgpt_installed() -> bool:
             text=True,
             timeout=10,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            env=windows_powershell_env(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ClientError(error) from exc

@@ -299,3 +299,26 @@ def test_codex_policy_fails_closed_without_editing_either_file(
     assert clients.connect("chatgpt-desktop")["error"] == "policy"
     assert requirements.read_bytes() == data
     assert not profile.codex_config.exists()
+
+
+def test_chatgpt_check_runs_windows_powershell_without_the_pwsh_module_path(monkeypatch):
+    """From a PowerShell 7 terminal, Windows PowerShell cannot load Appx with pwsh's PSModulePath."""
+    seen: dict[str, Any] = {}
+
+    class Done:
+        returncode = 0
+        stdout = "26.1111.2228.0\n"
+
+    def fake_run(args, **kwargs):
+        seen["args"], seen["env"] = args, kwargs.get("env")
+        return Done()
+
+    monkeypatch.setattr(locations.sys, "platform", "win32")
+    monkeypatch.setenv("PSModulePath", r"C:\Program Files\PowerShell\7\Modules")
+    monkeypatch.setenv("DWM_KEEP_ME", "1")
+    monkeypatch.setattr(locations.subprocess, "run", fake_run)
+
+    assert locations.chatgpt_installed() is True
+    assert seen["args"][0].replace("\\", "/").lower().endswith("windowspowershell/v1.0/powershell.exe")
+    assert not any(key.upper() == "PSMODULEPATH" for key in seen["env"])
+    assert seen["env"]["DWM_KEEP_ME"] == "1"
