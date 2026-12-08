@@ -45,8 +45,20 @@ NAMES = (USER, SID, "Public")
 PYTHONW = VENV + "\\pythonw.exe"
 
 
-def test_new_tasks_get_the_same_bootstrap_as_0_2_0_so_old_tasks_are_reused():
-    assert parse_task(TASK_0_2_0)["arguments"] == bootstrap_arguments(LOG, 8765)
+def test_new_tasks_get_0_2_0s_bootstrap_isolated_and_both_forms_are_recognised():
+    old = parse_task(TASK_0_2_0)["arguments"]
+    assert bootstrap_arguments(LOG, 8765) == "-I " + old
+    # A 0.2.0 task for this interpreter is reused as it is; so is one written by 0.3.0.
+    assert action_is_current(parse_task(TASK_0_2_0), PYTHONW, 8765)
+    updated = parse_task(set_action(TASK_0_2_0, PYTHONW, bootstrap_arguments(LOG, 8765), VENV))
+    assert action_is_current(updated, PYTHONW, 8765)
+
+
+def test_a_registered_task_runs_isolated_from_the_pythons_own_folder():
+    scheduler = Scheduler()
+    make(scheduler, Desktop()).autostart("on")
+    task = parse_task(scheduler.registered[0])
+    assert task["arguments"].startswith("-I -c ") and task["working_directory"] == VENV
 
 
 def test_reading_the_0_2_0_task():

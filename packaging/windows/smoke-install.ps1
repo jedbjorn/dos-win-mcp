@@ -57,6 +57,21 @@ if (!(Has-Bin)) { throw "$bin is not on the user PATH." }
 $run = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'dos-win-mcp'
 if ($Mode -eq 'quiet' -and $run) { throw 'Quiet mode left a tray Run value.' }
 Write-Host "Installed: $Dir (install.json $($installed | ConvertTo-Json -Compress))"
+if ($installed.port -ne $Port) { throw "install.json says port $($installed.port), expected $Port." }
+
+# The service: its task runs this install's Python, starts at sign-in, and answers on the port.
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$taskName = "dos-win-mcp-$sid-$Port"
+$task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+if (!$task) { throw "No scheduled task $taskName." }
+$runs = $task.Actions[0].Execute
+if ($runs -ine (Join-Path $Dir 'python\pythonw.exe')) { throw "Task $taskName runs $runs, not this install." }
+if (!@($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' }).Count) {
+    throw "Task $taskName has no logon trigger."
+}
+$status = & (Join-Path $bin 'dos-win-mcp.cmd') service status --port $Port --json | ConvertFrom-Json
+Write-Host "  service: $($status | ConvertTo-Json -Compress)"
+if ($status.state -ne 'running' -and !$AllowServiceErrors) { throw "The service on port $Port is $($status.state)." }
 
 # The shipped first-party files, as installed.
 $own = @(Get-Item -LiteralPath (Join-Path $Dir 'unins000.exe'))
@@ -85,6 +100,7 @@ if ($u.ExitCode -ne 0) { throw "Silent uninstall exited $($u.ExitCode). Log: $un
 for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath (Join-Path $Dir 'python')); $i++) { Start-Sleep -Milliseconds 250 }
 if (Test-Path -LiteralPath (Join-Path $Dir 'python')) { throw "Uninstall left $Dir\python." }
 if (Has-Bin) { throw "Uninstall left $bin on the user PATH." }
+if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) { throw "Uninstall left the task $taskName." }
 if (Test-Path -LiteralPath $record) { throw "Uninstall left $record." }
 if (!(Test-Path -LiteralPath $state)) { throw "Silent uninstall removed the state folder $state; it must keep it." }
 if (Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dos-win-mcp_is1') { throw 'Uninstall left its registry key.' }

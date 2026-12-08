@@ -25,7 +25,7 @@ TASK_NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 _N = {"t": TASK_NS}
 ET.register_namespace("", TASK_NS)
 
-# The same bootstrap as 0.2.0 wrote, byte for byte, so that an existing task is reused and not rewritten.
+# The same bootstrap as 0.2.0 wrote, byte for byte, so that an existing task is recognised and not rewritten.
 BOOTSTRAP = """\
 import os
 import sys
@@ -43,7 +43,8 @@ except Exception:
     traceback.print_exc()
     sys.exit(1)"""
 
-_ARGUMENTS = re.compile(r"""^-c "exec\(__import__\('base64'\)\.b64decode\('([A-Za-z0-9+/=]+)'\)\)" "([^"]*)" (\d+)$""")
+# 0.2.0 wrote the arguments without -I; both forms are recognised, and new or updated tasks get -I.
+_ARGUMENTS = re.compile(r"""^(?:-I )?-c "exec\(__import__\('base64'\)\.b64decode\('([A-Za-z0-9+/=]+)'\)\)" "([^"]*)" (\d+)$""")
 
 
 class ServiceError(Exception):
@@ -62,8 +63,10 @@ def task_name(sid, port):
 
 
 def bootstrap_arguments(log, port):
+    """The task's arguments. -I keeps the working directory, PYTHONPATH and user site-packages out of
+    sys.path, so a file planted in a writable folder cannot be imported by a task that may run elevated."""
     encoded = base64.b64encode(BOOTSTRAP.encode("utf-8")).decode("ascii")
-    return f'-c "exec(__import__(\'base64\').b64decode(\'{encoded}\'))" "{log}" {port}'
+    return f'-I -c "exec(__import__(\'base64\').b64decode(\'{encoded}\'))" "{log}" {port}'
 
 
 def pythonw_beside(executable):
@@ -470,7 +473,9 @@ class Service:
 
     def _expected(self):
         log = str(log_path(self.port))
-        return self._command(), bootstrap_arguments(log, self.port), str(state_dir())
+        command = self._command()
+        # The Python's own folder, not the user's writable state folder.
+        return command, bootstrap_arguments(log, self.port), ntpath.dirname(command)
 
     def _running(self):
         info = self.probe(self.port)

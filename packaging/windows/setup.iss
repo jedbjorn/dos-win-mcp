@@ -105,7 +105,7 @@ var
   ModePage: TInputOptionWizardPage;
   ModeFromCommandLine, PreviousMode, Port, ServiceTask: String;
   SetupErrors, SetupNotes: String;
-  TrayWasRunning, ServiceWasRunning: Boolean;
+  TrayWasRunning, ServiceWasRunning, VenvPathRemoved: Boolean;
 
 function OpenForWrite(Name: String; Access, Share, Security, Disposition, Flags, Template: Cardinal): THandle;
   external 'CreateFileW@kernel32.dll stdcall';
@@ -235,6 +235,7 @@ function JsonField(Text, Key: String): String;
 var
   P, Q: Integer;
   S: String;
+  C: Char;
 begin
   Result := '';
   P := Pos('"' + Key + '"', Text);
@@ -245,11 +246,26 @@ begin
   S := TrimLeft(Copy(S, P + 1, Length(S)));
   if S = '' then Exit;
   if S[1] = '"' then begin
+    { The CLI writes ASCII only, so names outside it arrive as \uXXXX. }
     Q := 2;
-    while (Q <= Length(S)) and not ((S[Q] = '"') and (S[Q - 1] <> '\')) do Q := Q + 1;
-    Result := Copy(S, 2, Q - 2);
-    StringChangeEx(Result, '\"', '"', True);
-    StringChangeEx(Result, '\\', '\', True);
+    while (Q <= Length(S)) and (S[Q] <> '"') do begin
+      if (S[Q] = '\') and (Q < Length(S)) then begin
+        C := S[Q + 1];
+        if C = 'u' then begin
+          Result := Result + Chr(StrToIntDef('$' + Copy(S, Q + 2, 4), 63));
+          Q := Q + 6;
+        end else begin
+          if C = 'n' then Result := Result + #10
+          else if C = 'r' then Result := Result + #13
+          else if C = 't' then Result := Result + #9
+          else Result := Result + C;
+          Q := Q + 2;
+        end;
+      end else begin
+        Result := Result + S[Q];
+        Q := Q + 1;
+      end;
+    end;
   end else begin
     Q := 1;
     while (Q <= Length(S)) and (Pos(S[Q], ',} ' + #13 + #10) = 0) do Q := Q + 1;
@@ -420,7 +436,9 @@ begin
   Result := CompareText(RemoveBackslashUnlessRoot(Trim(A)), RemoveBackslashUnlessRoot(Trim(B))) = 0;
 end;
 
-procedure SetUserPath(Add: Boolean);
+{ Put the install's bin folder first on the user PATH (Add) or take it off. DropVenv also takes the 0.2.0 venv's
+  Scripts off, so the bare "dos-win-mcp" command reaches this install; VenvPathRemoved records it. }
+procedure SetUserPath(Add, DropVenv: Boolean);
 var
   Old, New, Dir: String;
   Parts: TArrayOfString;
@@ -429,24 +447,39 @@ begin
   Dir := AppDir + '\bin';
   if not RegQueryStringValue(HKCU, 'Environment', 'Path', Old) then Old := '';
   New := '';
+  if Add then New := Dir;
   if Old <> '' then begin
     Parts := StringSplit(Old, [';'], stAll);
     for I := 0 to GetArrayLength(Parts) - 1 do
+      { Our own entry is already first, or is being removed. }
       if not SamePath(Parts[I], Dir) then begin
-        if New <> '' then New := New + ';';
-        New := New + Parts[I];
+        if DropVenv and SamePath(Parts[I], OldVenv + '\Scripts') then begin
+          VenvPathRemoved := True;
+          Log('Removed ' + Parts[I] + ' (dos-win-mcp 0.2.0) from the user PATH.');
+        end else begin
+          if New <> '' then New := New + ';';
+          New := New + Parts[I];
+        end;
       end;
-  end;
-  if Add then begin
-    if (New <> '') and (New[Length(New)] <> ';') then New := New + ';';
-    New := New + Dir;
   end;
   if New = Old then Exit;
   if New = '' then
     RegDeleteValue(HKCU, 'Environment', 'Path')
   else if not RegWriteExpandStringValue(HKCU, 'Environment', 'Path', New) then
     AddError('Could not update your PATH.');
-  if Add then Log('Added ' + Dir + ' to the user PATH.') else Log('Removed ' + Dir + ' from the user PATH.');
+  if Add then Log('Put ' + Dir + ' first on the user PATH.') else Log('Removed ' + Dir + ' from the user PATH.');
+end;
+
+{ Uninstall: give the 0.2.0 venv its PATH entry back, at the end, if setup took it off. }
+procedure RestoreVenvPath;
+var
+  Old: String;
+begin
+  if not RegQueryStringValue(HKCU, 'Environment', 'Path', Old) then Old := '';
+  if Pos(Lowercase(OldVenv + '\Scripts'), Lowercase(Old)) > 0 then Exit;
+  if (Old <> '') and (Old[Length(Old)] <> ';') then Old := Old + ';';
+  if RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Old + OldVenv + '\Scripts') then
+    Log('Put ' + OldVenv + '\Scripts back on the user PATH.');
 end;
 
 procedure WriteInstallRecord;
@@ -483,7 +516,7 @@ procedure Reconnect(Id, Where: String);
 var
   Msg, Reply: String;
 begin
-  Msg := RunCli('clients connect ' + Id, Reply);
+  Msg := RunCli('clients connect ' + Id + ' --port ' + Port, Reply);
   if Msg = '' then
     Log('Connected ' + Id + ' to this install in place of the 0.2.0 venv (' + Where + ').')
   else if IsQuietMode then
@@ -567,20 +600,69 @@ begin
     '"dos-win-mcp service restart" once from an elevated prompt.';
 end;
 
-{ Run autostart and restart once with administrator rights. Windows asks the user. }
+{ The installing user's SID, from the task name dos-win-mcp-<SID>-<port> that the CLI reported. }
+function TaskSid: String;
+var
+  Suffix: String;
+begin
+  Result := '';
+  Suffix := '-' + Port;
+  if (Pos('dos-win-mcp-S-', ServiceTask) = 1) and
+     (Copy(ServiceTask, Length(ServiceTask) - Length(Suffix) + 1, Length(Suffix)) = Suffix) then
+    Result := Copy(ServiceTask, Length('dos-win-mcp-') + 1,
+      Length(ServiceTask) - Length('dos-win-mcp-') - Length(Suffix));
+end;
+
+{ Run autostart and restart once with administrator rights. Windows asks the user. --expect-sid makes
+  both refuse to act if the person who answers the prompt elevates as another account, whose task
+  would then run this user's code. }
 function RestartElevated(Switch: String): Boolean;
 var
   Code: Integer;
-  Py, Logged, Params: String;
+  Py, Logged, Params, Sid: String;
   Lines: AnsiString;
 begin
+  Result := False;
+  Sid := TaskSid;
+  if Sid = '' then begin
+    Log('Not elevating: the service task''s owner is unknown (' + ServiceTask + ').');
+    Exit;
+  end;
   Py := '"' + PythonExe + '" -I -B -m dos_win_mcp ';
   Logged := ExpandConstant('{tmp}\elevated-service.log');
-  Params := '/S /C "' + Py + ServiceArgs('autostart ' + Switch) + ' --json >> "' + Logged + '" 2>&1 & ' +
-    Py + ServiceArgs('restart') + ' --json >> "' + Logged + '" 2>&1"';
+  Params := '/S /C "' + Py + ServiceArgs('autostart ' + Switch) + ' --json --expect-sid ' + Sid + ' >> "' +
+    Logged + '" 2>&1 & ' + Py + ServiceArgs('restart') + ' --json --expect-sid ' + Sid + ' >> "' + Logged + '" 2>&1"';
   Result := ShellExec('runas', ExpandConstant('{cmd}'), Params, AppDir, SW_HIDE, ewWaitUntilTerminated, Code);
   if not Result then Log('The elevated command did not run: ' + SysErrorMessage(Code));
-  if LoadStringFromFile(Logged, Lines) then Log('Elevated service commands: ' + String(Lines));
+  if LoadStringFromFile(Logged, Lines) then begin
+    Log('Elevated service commands: ' + String(Lines));
+    if Pos('"wrong_user"', String(Lines)) > 0 then begin
+      AddError('Administrator rights were given for another account, so nothing was changed. ' +
+        'Run setup again and approve the prompt as ' + GetUserNameString + '.');
+      Result := False;
+    end;
+  end;
+end;
+
+{ After a migration no path may lead to 0.2.0's code: when it found the service down it re-registered
+  the task for itself without a logon trigger. Take its Scripts off the user PATH (this install's bin
+  is first), and make the venv's dos_win_mcp.server forward to this install, so its dos-win-mcp.exe,
+  which SSH commands and agent settings may still name, runs 0.3.0. Uninstall puts it back. }
+procedure RetireVenv;
+var
+  Msg, Reply: String;
+begin
+  if WantPath then SetUserPath(True, True);
+  { The uninstall key's values were written before this step; record it there for the uninstaller. }
+  if VenvPathRemoved then
+    RegWriteStringValue(HKCU, UninstallKey, 'Inno Setup CodeFile: VenvPathRemoved', '1');
+  Msg := RunCli('legacy forward', Reply);
+  if Msg <> '' then begin
+    AddError('Could not retire dos-win-mcp 0.2.0 in ' + OldVenv + ': ' + Msg);
+    Exit;
+  end;
+  AddNote('dos-win-mcp 0.2.0''s commands in ' + OldVenv + ' now start this install. ' +
+    'Keep that folder while an SSH command or an agent setting still names a file in it.');
 end;
 
 { 0.2.0's task runs the venv's pythonw.exe on port 8765. "service restart" from this install's
@@ -623,7 +705,7 @@ begin
   if SetupErrors <> '' then Exit;
   if Runs = '' then Log('Could not confirm which Python the service task runs.');
   ReconnectAgents;
-  AddNote('dos-win-mcp 0.2.0 in ' + OldVenv + ' is no longer used. You can delete that folder.');
+  RetireVenv;
 end;
 
 procedure ServiceSteps;
@@ -706,22 +788,72 @@ procedure RegisterPreviousData(PreviousDataKey: Integer);
 begin
   SetPreviousData(PreviousDataKey, 'Mode', ModeName);
   SetPreviousData(PreviousDataKey, 'Port', Port);
+  if VenvPathRemoved or (GetPreviousData('VenvPathRemoved', '') = '1') then
+    SetPreviousData(PreviousDataKey, 'VenvPathRemoved', '1');
+end;
+
+{ Whether the folder has anything in it. }
+function HasFiles(Dir: String): Boolean;
+var
+  Entry: TFindRec;
+begin
+  Result := False;
+  if FindFirst(AddBackslash(Dir) + '*', Entry) then
+    try
+      repeat
+        if (Entry.Name <> '.') and (Entry.Name <> '..') then begin
+          Result := True;
+          Exit;
+        end;
+      until not FindNext(Entry);
+    finally
+      FindClose(Entry);
+    end;
+end;
+
+{ Setup replaces the python and tray folders whole, so it installs only into an empty folder or one
+  that already holds dos-win-mcp (/DIR can name any folder). }
+function FolderIsOurs: Boolean;
+begin
+  Result := not DirExists(AppDir) or not HasFiles(AppDir) or
+    FileExists(AppDir + '\bin\dos-win-mcp.cmd') or
+    FileExists(AppDir + '\python\Lib\site-packages\dos_win_mcp\__init__.py');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Msg, Reply: String;
+  Msg, Reply, OldPort: String;
+  Tries: Integer;
 begin
   Result := '';
+  if not FolderIsOurs then begin
+    Result := AppDir + ' already holds other files, and setup would replace its python and tray folders. ' +
+      'Choose an empty folder, or the folder dos-win-mcp is installed in.';
+    Log(Result);
+    Exit;
+  end;
+  OldPort := GetPreviousData('Port', DefaultPort);
   if FileExists(PythonExe) then begin
     { Upgrade: stop what runs from the old files, on the port it was installed with. }
     CloseTray(TrayWasRunning);
-    Msg := RunCli('service stop --port ' + GetPreviousData('Port', DefaultPort), Reply);
+    if RunCli('service status --port ' + OldPort, Reply) = '' then
+      ServiceWasRunning := JsonField(Reply, 'state') = 'running';
+    Msg := RunCli('service stop --port ' + OldPort, Reply);
     if Msg <> '' then Log('Stopping the installed service before the upgrade: ' + Msg);
   end;
-  Result := FilesInUse;
+  { The service and its script worker take a moment to exit after the port closes. }
+  for Tries := 1 to 40 do begin
+    Result := FilesInUse;
+    if Result = '' then Break;
+    Sleep(250);
+  end;
   if Result <> '' then begin
     Log(Result);
+    { Leave things as they were: the service runs again, and the tray if it ran. }
+    if ServiceWasRunning then begin
+      Msg := RunCli('service start --port ' + OldPort, Reply);
+      if Msg <> '' then Log('Could not start the service again: ' + Msg) else Log('Started the service again.');
+    end;
     if TrayWasRunning then RestartTray;
     Result := Result + #13#10 + 'Setup has not changed anything.';
   end;
@@ -733,7 +865,7 @@ begin
   Log('Mode: ' + ModeName + '. Port: ' + Port + '. Autostart: ' + IntToStr(Ord(WantAutostart)) +
     '. Tray at sign-in: ' + IntToStr(Ord(WantTrayAtSignIn)) + '. PATH: ' + IntToStr(Ord(WantPath)) + '.');
   WriteInstallRecord;
-  SetUserPath(WantPath);
+  SetUserPath(WantPath, False);
   if not WantTrayAtSignIn then RegDeleteValue(HKCU, RunKey, RunValue);
   ServiceSteps;
   { Interactive installs open the tray from the finished page instead. }
@@ -817,7 +949,16 @@ begin
           'prompt before uninstalling, or delete the task in Task Scheduler as an administrator.' + #13#10;
     end;
     RegDeleteValue(HKCU, RunKey, RunValue);
-    SetUserPath(False);
+    SetUserPath(False, False);
+    { Give a retired 0.2.0 venv back its own code, and its PATH entry if setup took it off. }
+    if DirExists(OldVenv) then begin
+      Msg := RunCli('legacy restore', Reply);
+      if Msg <> '' then
+        Issues := Issues + 'Could not restore dos-win-mcp 0.2.0 in ' + OldVenv + ': ' + Msg + #13#10
+      else if RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup CodeFile: VenvPathRemoved', Reply) and
+              (Reply = '1') then
+        RestoreVenvPath;
+    end;
     DeleteFile(StateDir + '\install.json');
     if Issues <> '' then begin
       Log(Issues);

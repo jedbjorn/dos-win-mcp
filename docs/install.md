@@ -74,11 +74,16 @@ An agent that is connected to dos-win-mcp keeps a copy of its Python open, so se
 
 Version 0.2.0 was installed with pip into `%LOCALAPPDATA%\dos-win-mcp\venv`, and its service ran that venv's Python. Installing this setup over it leaves one service, which runs from the new install folder: setup runs `dos-win-mcp service restart`, which stops the 0.2.0 service and points its scheduled task at the new Python, then checks which Python the task runs. Claude Desktop, Claude Code and the ChatGPT app or Codex CLI configurations that started the venv's `dos-win-mcp.exe attach` are connected to the new install; setup reports any it could not change, and you can connect those from the app's **Agents** page or with `dos-win-mcp clients connect <id>`.
 
-If the 0.2.0 task was registered from an elevated prompt (an administrator's SSH session is elevated), only an elevated command can change it. An interactive setup then asks once for administrator rights. A silent setup that is not elevated cannot ask: it leaves 0.2.0 running as it was, does not change the agents, and exits with code 9. Run the silent install from an elevated prompt or an administrator's SSH session, or run `dos-win-mcp service restart` once from an elevated prompt afterwards.
+If the 0.2.0 task was registered from an elevated prompt (an administrator's SSH session is elevated), only an elevated command can change it. An interactive setup then asks once for administrator rights, and changes nothing if they are given for another account. A silent setup that is not elevated cannot ask: it leaves 0.2.0 running as it was, does not change the agents, and exits with code 9. Run the silent install from an elevated prompt or an administrator's SSH session, or run `dos-win-mcp service restart` once from an elevated prompt afterwards.
 
-The venv is no longer used afterwards, and you can delete `%LOCALAPPDATA%\dos-win-mcp\venv`. Setup does not delete it.
+A service registered from an elevated prompt runs with administrator rights, and it runs Python code from your profile (`%LOCALAPPDATA%\Programs\dos-win-mcp`), which any program you run can change. Register it from a normal prompt unless you need it to drive elevated windows.
 
-If you reach the machine over SSH with a remote command that names the venv, such as `...\dos-win-mcp\venv\Scripts\dos-win-mcp.exe attach`, change it to `dos-win-mcp attach`, which the PATH entry now finds, or to `%LOCALAPPDATA%\Programs\dos-win-mcp\bin\dos-win-mcp.cmd attach`. New SSH sessions see the new PATH.
+After the move, nothing starts 0.2.0's code again:
+
+- Setup puts `%LOCALAPPDATA%\Programs\dos-win-mcp\bin` first on your PATH and takes the venv's `Scripts` folder off it, so `dos-win-mcp` runs the new install. New SSH sessions and newly started programs see the new PATH.
+- The venv's own commands start the new install. Setup replaces the venv's `dos_win_mcp\server.py` with a short file that runs the new install's Python with the same arguments, and keeps the original beside it as `server.py.0.2.0`. A remote command or an agent setting that still names `...\dos-win-mcp\venv\Scripts\dos-win-mcp.exe attach` therefore keeps working, and a 0.2.0 command can no longer re-register the service for the venv.
+
+Keep the venv while anything names a file in it. You can change such a command to `dos-win-mcp attach`, or to `%LOCALAPPDATA%\Programs\dos-win-mcp\bin\dos-win-mcp.cmd attach`, and then delete `%LOCALAPPDATA%\dos-win-mcp\venv`. Uninstalling dos-win-mcp puts the venv's original file back, and its PATH entry if setup took it off.
 
 ## Uninstall
 
