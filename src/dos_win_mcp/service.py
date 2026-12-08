@@ -281,8 +281,8 @@ class TaskScheduler:
             self._folder.RegisterTask(name, xml, 6, None, None, 3, None)
         except self._com_error as exc:
             if self._denied(exc):
-                raise ServiceError("needs_admin", "The task was registered with administrator rights. "
-                                   "Run this command once from an elevated prompt to change it.") from exc
+                raise ServiceError("needs_admin", "The task was registered with administrator rights, so only "
+                                   "an elevated prompt can change it.") from exc
             raise ServiceError("task_failed", f"Task Scheduler refused the task: {exc}") from exc
 
     def run(self, name):
@@ -307,8 +307,8 @@ class TaskScheduler:
             if self._codes(exc) & set(self.NOT_FOUND):
                 return
             if self._denied(exc):
-                raise ServiceError("needs_admin", "The task was registered with administrator rights. "
-                                   "Run this command once from an elevated prompt to remove it.") from exc
+                raise ServiceError("needs_admin", "The task was registered with administrator rights, so only "
+                                   "an elevated prompt can remove it.") from exc
             raise ServiceError("task_failed", f"Task Scheduler could not remove the task: {exc}") from exc
 
 
@@ -607,12 +607,27 @@ class Service:
         self.stop()
         return self.start(timeout)
 
+    def _cli_text(self, *words):
+        """The CLI command that does `words` for this service, to show in a message."""
+        port = [] if self.port == 8765 else ["--port", str(self.port)]
+        return " ".join(["dos-win-mcp", "service", *words, *port])
+
+    def _elevated_only(self, exc, *words):
+        """A needs_admin error that names the command to run from an elevated prompt."""
+        return ServiceError("needs_admin", f"{exc.message} Run '{self._cli_text(*words)}' once from an "
+                            "elevated prompt (an administrator's SSH session is elevated).")
+
     def remove(self):
         """Stop the service and delete its task; what the uninstaller runs. A missing task is not an error."""
         self.stop()
         if self._task() is None:
             return {"ok": True, "removed": False, "task": self.name}
-        self.scheduler.delete(self.name)
+        try:
+            self.scheduler.delete(self.name)
+        except ServiceError as exc:
+            if exc.code == "needs_admin":
+                raise self._elevated_only(exc, "remove") from exc
+            raise
         return {"ok": True, "removed": True, "task": self.name}
 
     def autostart(self, action):
@@ -627,6 +642,11 @@ class Service:
             # Only "on" reaches here without a task.
             self._prepare(None, logon=True)
         else:
-            self.scheduler.register(self.name, set_logon_trigger(task["xml"], self.user, on, self._names()))
+            try:
+                self.scheduler.register(self.name, set_logon_trigger(task["xml"], self.user, on, self._names()))
+            except ServiceError as exc:
+                if exc.code == "needs_admin":
+                    raise self._elevated_only(exc, "autostart", action) from exc
+                raise
         task = self._task()
         return {"ok": True, "autostart": autostart_enabled(task, self._names()), "task": self.name, "changed": True}

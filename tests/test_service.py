@@ -405,6 +405,7 @@ def test_remove_reports_an_elevated_task_it_cannot_delete():
     with pytest.raises(ServiceError) as error:
         make(scheduler, Desktop()).remove()
     assert error.value.code == "needs_admin" and scheduler.xml is not None
+    assert "Run 'dos-win-mcp service remove' once from an elevated prompt" in error.value.message
 
 
 def test_autostart_on_off_and_status():
@@ -433,7 +434,9 @@ def test_autostart_reports_when_administrator_rights_are_needed():
     scheduler.deny = True
     with pytest.raises(ServiceError) as error:
         make(scheduler, Desktop()).autostart("off")
+    # The tray shows this message: it names the command to run, not "this command".
     assert error.value.code == "needs_admin"
+    assert "Run 'dos-win-mcp service autostart off' once from an elevated prompt" in error.value.message
 
 
 def test_service_commands_need_windows(monkeypatch):

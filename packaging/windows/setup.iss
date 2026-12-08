@@ -684,8 +684,8 @@ begin
     AddError('Could not retire dos-win-mcp 0.2.0 in ' + OldVenv + ': ' + Msg);
     Exit;
   end;
-  AddNote('dos-win-mcp 0.2.0''s commands in ' + OldVenv + ' now start this install. ' +
-    'Keep that folder while an SSH command or an agent setting still names a file in it.');
+  AddNote('dos-win-mcp 0.2.0''s commands now start this install. Keep its folder ' +
+    '(%LOCALAPPDATA%\dos-win-mcp\venv) while an SSH command or an agent setting names a file in it.');
 end;
 
 { 0.2.0's task runs the venv's pythonw.exe on port 8765. "service restart" from this install's
@@ -801,15 +801,17 @@ end;
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
   MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoDirInfo + NewLine + NewLine;
+  Result := '';
+  if MemoDirInfo <> '' then Result := MemoDirInfo + NewLine + NewLine;
   if IsQuietMode then
     Result := Result + 'Quiet mode:' + NewLine + Space + 'The service starts when you sign in.' + NewLine +
       Space + 'The dos-win-mcp command is added to your PATH.' + NewLine + Space + 'No app, tray icon or shortcut.'
   else
     Result := Result + 'User mode:' + NewLine + MemoTasksInfo;
   if Migrating then
-    Result := Result + NewLine + NewLine + 'The dos-win-mcp 0.2.0 service in ' + OldVenv +
-      ' will be moved to this install.';
+    Result := Result + NewLine + NewLine + 'dos-win-mcp 0.2.0:' + NewLine + Space +
+      'Its service moves to this install, and its commands start this install.' + NewLine + Space +
+      'Its folder: ' + OldVenv;
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
