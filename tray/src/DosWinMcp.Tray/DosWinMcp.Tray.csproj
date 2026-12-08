@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    dos-win-mcp-tray.exe: the product's launchable app, notification-area icon and window (shared/app-build/contract.md,
-    "Tray app"). Modelled on rst-c's RST.Tray: WPF with no App.xaml (Program.Main is the entry point), no third-party
+    dos-win-mcp-tray.exe: the product's launchable app, notification-area icon and window. Modelled on rst-c's RST.Tray: WPF with no App.xaml (Program.Main is the entry point), no third-party
     packages, its own Shell_NotifyIcon wrapper and native menu, the RST.UI look (Theme.xaml, palettes, dark title bar,
     first-frame cloaking) copied in. Published self-contained for win-x64 by tray/build.sh.
   -->

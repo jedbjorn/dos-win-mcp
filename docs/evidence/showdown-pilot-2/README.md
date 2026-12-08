@@ -2,7 +2,7 @@
 
 On December 8, 2026, dos-win-mcp was rerun on the nine benchmark tasks after one change: the images it sends are fitted to what a display at 100% scaling would show. The first run had shown that dos-win-mcp used 43% fewer tool calls than Windows-MCP but cost about 10% more, because the laptop runs at 150% scaling and every screenshot went out with 2.25 times the pixels the content needed.
 
-Model `claude-sonnet-5-5` at effort `high`, on `cade08`, with the same harness, prompts and checks as [the first run](../showdown-pilot-1/README.md). Three passes, each one run per task. All 27 runs passed. [Read how to run the benchmark](../../benchmark.md).
+Model `claude-sonnet-5-5` at effort `high`, on the Windows 11 laptop, with the same harness, prompts and checks as [the first run](../showdown-pilot-1/README.md). Three passes, each one run per task. All 27 runs passed. [Read how to run the benchmark](../../benchmark.md).
 
 ## Totals
 
@@ -61,4 +61,4 @@ Each of `run-1`, `run-2` and `run-3` holds one pass:
 
 The recordings and transcripts of `settings_about` are not in the repository, because the Settings window shows the signed-in account's name and e-mail address. Its result lines, which hold only the device name and installed RAM, are kept. The complete output stays in the untracked `shared/showdown/pilot-2/` folder of the working copy where the benchmark ran.
 
-Nothing in the included files was redacted. Before they were added they were searched for e-mail addresses, API keys and account or organisation identifiers, and none were found. As in the first run, what remains identifies the machine and its user folder: the device name `cade08`, Windows paths under the user's profile, folder names visible in File Explorer and Save As dialogs, and the development host's home path and installed skill and agent names in each transcript's start-up record.
+Nothing in the included files was redacted. Before they were added they were searched for e-mail addresses, API keys and account or organisation identifiers, and none were found. As in the first run, what remains identifies the machine and its user folder: the laptop's device name, Windows paths under the user's profile, folder names visible in File Explorer and Save As dialogs, and the development host's home path and installed skill and agent names in each transcript's start-up record.

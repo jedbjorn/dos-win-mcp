@@ -5,7 +5,7 @@ run that can use only that contender's tools. Each run is set up, recorded and c
 dos-win-mcp's script tool, which is used here as plain infrastructure: it prepares files and windows,
 starts the screen recorder, and reads back the facts a check needs. The agent's answer is never trusted.
 
-    python scripts/showdown.py --ssh cade08 --output shared/showdown/pilot-1
+    python scripts/showdown.py --ssh <host> --output shared/showdown/pilot-1
 
 Expects the contenders to be listening in the interactive desktop session of the target machine and
 an SSH tunnel to be reachable on the local ports in CONTENDERS.
@@ -348,7 +348,8 @@ TASKS = [
         "prompt": "Open the Windows Settings app and go to System > About. Report the 'Device name' and the "
                   "'Installed RAM' shown on that page.",
         "setup": "pass",
-        "facts": "facts = {'settings_running': bool(win.processes(name='SystemSettings.exe')), 'titles': titles()}",
+        "facts": "facts = {'settings_running': bool(win.processes(name='SystemSettings.exe')), "
+                 "'device': __import__('socket').gethostname(), 'titles': titles()}",
     },
 ]
 
@@ -416,7 +417,8 @@ def check(task, facts, answer):
             "archive/", "budget.csv", "report-final.txt", "site-photo.png"]
         checks["renamed file kept its content"] = facts.get("text") == "Quarterly report body\n"
     elif name == "settings_about":
-        checks["reports the device name"] = "cade08" in said
+        device = str(facts.get("device") or "").casefold()  # The target's own name, read from the target.
+        checks["reports the device name"] = bool(device) and device in said
         checks["reports the installed RAM"] = bool(re.search(r"1[56](\.\d+)?\s*gb", said))
         checks["Settings app was opened"] = bool(facts.get("settings_running"))
     elif name == "edge_portal_fix":
@@ -492,7 +494,6 @@ FIXTURE_HOST = " That window belongs to the program DosWinMcpTrial.exe."
 DESKTOP_APPS = {"fixture": ["doswinmcptrial"], "notepad": ["notepad"], "explorer": ["explorer"],
                 "settings": ["settings"], "edge": ["edge"]}  # Access requests for anything else are denied.
 DESKTOP_MODEL = "Sonnet 5.5 High"
-DESKTOP_SESSIONS = r".claude\projects\C--Users-Jed-Documents-MCP-Testing"
 
 CLAUDE = r"""
 import re
@@ -681,10 +682,11 @@ async def run_desktop(guest, task, transcript, options):
             break
     row["wall_s"] = round(finished if finished is not None else elapsed, 1)
     await asyncio.sleep(1)
-    session = await guest.run(SESSION, {"folder": DESKTOP_SESSIONS, "since": sent["sent_epoch"]})
+    sessions = options.desktop_sessions
+    session = await guest.run(SESSION, {"folder": sessions, "since": sent["sent_epoch"]})
     if session["name"]:
         subprocess.run(["scp", "-q", "-o", "BatchMode=yes",
-                        f"{options.ssh}:{DESKTOP_SESSIONS.replace(chr(92), '/')}/{session['name']}", str(transcript)],
+                        f"{options.ssh}:{sessions.replace(chr(92), '/')}/{session['name']}", str(transcript)],
                        capture_output=True, timeout=120)
     if transcript.exists():
         row.update(parse_session(transcript))
@@ -912,4 +914,11 @@ if __name__ == "__main__":
                         help="default: the three MCP servers; claude-desktop runs only when named")
     parser.add_argument("--provision-browser", action="store_true",
                         help="put the portal and the faulty Edge test profile on the target, then exit")
-    asyncio.run(main(parser.parse_args()))
+    parser.add_argument("--desktop-sessions",
+                        help="for claude-desktop: the folder under the user's profile where Claude Desktop saves "
+                             "the 'MCP Testing' session transcripts, such as "
+                             r"'.claude\projects\C--Users-<user>-Documents-MCP-Testing'")
+    arguments = parser.parse_args()
+    if DESKTOP in (arguments.contenders or []) and not arguments.desktop_sessions:
+        parser.error("--desktop-sessions is required with the claude-desktop contender")
+    asyncio.run(main(arguments))

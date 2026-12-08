@@ -1,4 +1,4 @@
-# Adapted from render-it: src/render_it/connect.py and registration.py (desktop_manual).
+# Adapted from a sister project by the same owner (desktop_manual).
 """Text the user can paste when we cannot, or should not, write a client's settings."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Adapted from render-it: src/render_it/desktop_clients.py and registration.py (desktop_folders, config paths).
+# Adapted from a sister project by the same owner (desktop_folders, config paths).
 """Where the agent apps are installed and where they keep their configuration.
 
 Nothing here names a version of any app: folders and packages are found by pattern at

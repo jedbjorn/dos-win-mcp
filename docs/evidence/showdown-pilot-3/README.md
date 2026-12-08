@@ -2,7 +2,7 @@
 
 On December 8, 2026, dos-win-mcp was rerun on the nine benchmark tasks after a change that makes each tool call quicker and lets `act` take a list of `steps`, sent in order with one observation after the last. [Pilot-2](../showdown-pilot-2/README.md) had measured dos-win-mcp without this change eight and a half hours earlier.
 
-Model `claude-sonnet-5-5` at effort `high`, on `cade08`, with the same harness, prompts and checks as [the first run](../showdown-pilot-1/README.md) and pilot-2. Three passes, each one run per task, started at 07:29, 07:34 and 07:39 UTC. All 27 runs passed. [Read how to run the benchmark](../../benchmark.md).
+Model `claude-sonnet-5-5` at effort `high`, on the Windows 11 laptop, with the same harness, prompts and checks as [the first run](../showdown-pilot-1/README.md) and pilot-2. Three passes, each one run per task, started at 07:29, 07:34 and 07:39 UTC. All 27 runs passed. [Read how to run the benchmark](../../benchmark.md).
 
 ## Totals
 
@@ -108,7 +108,7 @@ The recordings and transcripts of `settings_about` are not in the repository, be
 
 Nothing in the included files was redacted. Before they were added, frames of all 24 recordings were looked at and every distinct frame was read with OCR. The transcripts and the screenshots inside them were searched for e-mail addresses, names and account or profile details. None were found, and no other file was left out. What remains identifies the machine and its user folder, as in pilot-2:
 
-- the device name `cade08` and Windows paths under the user's profile;
+- the laptop's device name and Windows paths under the user's profile;
 - folder names visible in File Explorer and Save As dialogs;
 - the titles of windows left minimized on the desktop: `Claude`, an unsaved Notepad++ tab `*new 2` and a terminal running `cmd.exe`. Pilot-2's transcripts list the same three windows;
 - Edge's local profile name, `Profile 1`;

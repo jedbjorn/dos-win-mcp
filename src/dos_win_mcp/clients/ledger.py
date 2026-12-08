@@ -1,10 +1,10 @@
-# Adapted from render-it: src/render_it/desktop_registration.py (Ledger, Claim, _edit_lock).
+# Adapted from a sister project by the same owner (Ledger, Claim, _edit_lock).
 """Which of our clients asked for the shared Codex entry, and a lock for our own writers.
 
 The ChatGPT desktop app and the Codex CLI read the same ``config.toml``. The ledger in
 ``%LOCALAPPDATA%\\dos-win-mcp\\client-registrations.json`` records, per file, which of the
 two asked for the entry, so disconnecting one leaves the entry for the other, and the
-uninstaller still finds a file after ``CODEX_HOME`` changed. Unlike Render-it's, it keeps
+uninstaller still finds a file after ``CODEX_HOME`` changed. Unlike the sister project's, it keeps
 no fingerprint: whether an entry is ours is decided by what it starts (``common.is_ours``).
 """
 

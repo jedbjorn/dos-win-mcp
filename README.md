@@ -66,9 +66,9 @@ The other contenders have one run per cell, so differences of a few seconds are 
 
 ### Fixture timings on a Windows 10 VM
 
-On a Windows 10 development VM, the median verified fixture table read was **793 ms** with dos-win-mcp and **1,549 ms** with Windows-MCP 0.9.1. Both returned the correct rows in all three measured reads using one tool call per read with prepared scripts, so model turns and tokens are outside this measurement.
+On December 4, 2026, on a Windows 10 development VM, the build from commit `3f4dd5e` had a median verified fixture table read of **793 ms**, against **1,549 ms** for Windows-MCP 0.9.1. Both returned the correct rows in all three measured reads using one tool call per read with prepared scripts, so model turns and tokens are outside this measurement.
 
-The same build passed all 30 fixture runs at 100% and 150% display scaling. In three Revit 2026.4 runs, it inspected the Project Units dialog, canceled it, and verified focus returned to the original project window.
+That build also passed all 30 fixture runs at 100% and 150% display scaling. In three Revit 2026.4 runs, it inspected the Project Units dialog, canceled it, and verified focus returned to the original project window.
 
 On December 7, 2026, the `observe`, `act` and `wait` tools passed 36 of 36 fixture runs at each of 100% and 150% scaling. A single call that waits for nothing took 352 to 1,572 ms.
 

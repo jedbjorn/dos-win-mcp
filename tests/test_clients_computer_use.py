@@ -13,7 +13,7 @@ from dos_win_mcp import clients
 from dos_win_mcp.clients import builtin_computer_use, cli, locations
 from dos_win_mcp.clients.common import toml_loads
 
-# The plugin tables the ChatGPT desktop app wrote on W10C-Testing, 2026-12-08.
+# The plugin tables the ChatGPT desktop app wrote on a Windows 10 test VM, 2026-12-08.
 CODEX = b"""# mine
 model = "x"
 [marketplaces.openai-bundled]

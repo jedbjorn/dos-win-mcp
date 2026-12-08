@@ -1,4 +1,4 @@
-# Adapted from render-it: tests/test_f32_desktop_apps.py (criteria 1-3, 6) and tests/test_f17_registration.py.
+# Adapted from the desktop-app and registration tests of a sister project by the same owner.
 """Claude Desktop and Claude Code registration, in a stand-in profile."""
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def test_connect_and_disconnect_keep_every_other_entry(profile: Profile) -> None
 
 
 def test_disconnect_leaves_no_copy_of_the_registration(profile: Profile) -> None:
-    """Render-it's defect: its .bak files still held the registration after Unregister."""
+    """The sister project's defect: its .bak files still held the registration after Unregister."""
     store = profile.store_folder()
     write_config(store, DESKTOP)
     assert clients.connect("claude-desktop")["ok"]
@@ -123,7 +123,7 @@ def test_a_file_that_cannot_be_parsed_is_left_alone(profile: Profile) -> None:
 
 def test_an_entry_that_is_not_ours_is_never_overwritten(profile: Profile) -> None:
     store = profile.store_folder()
-    remote = {"command": "ssh", "args": ["-T", "w10c", "dos-win-mcp attach"]}
+    remote = {"command": "ssh", "args": ["-T", "user@windows-host", "dos-win-mcp attach"]}
     before = write_config(store, {**DESKTOP, "mcpServers": {"dos-win-mcp": remote}})
 
     status = row("claude-desktop")

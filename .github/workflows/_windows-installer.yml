@@ -1,5 +1,5 @@
-# Adapted from jedbjorn/render-it .github/workflows/_build.yml (same owner), on GitHub-hosted
-# runners instead of Render-it's self-hosted one.
+# Adapted from the build workflow of a sister project by the same owner, on GitHub-hosted
+# runners instead of that project's self-hosted one.
 name: _windows-installer (reusable)
 
 # Stage dos-win-mcp-setup.exe in one job, `build`, with no OIDC permission.

@@ -1,4 +1,4 @@
-# Adapted from render-it: src/render_it/errors.py, config.py (default_home) and desktop_registration.py (bridge_entry).
+# Adapted from a sister project by the same owner (errors, default_home and bridge_entry).
 """Names, the registered entry, and the errors shared by the client registry."""
 
 from __future__ import annotations

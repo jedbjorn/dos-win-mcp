@@ -1,10 +1,10 @@
-# W10C verification
+# Verification on a Windows 10 test VM
 
 On December 4, 2026, we exercised the MCP against a signed-in Windows 10 Pro 22H2 development VM, build 19045. The candidate was built with GPT-6.2 Sol development and review agents on high reasoning. The measurements below used scripted MCP clients and independently observed application state. All timings refer to this VM.
 
 ## Installed candidate
 
-Commit `3f4dd5e` produced a wheel installed in a per-user CPython 3.12.10 environment. Every installed package file matched the source checkout. Both the Linux development host and W10C passed 19 tests and five subtests. A cold SSH stdio connection launched the interactive service. A second SSH connection read the previous run's metadata.
+Commit `3f4dd5e` produced a wheel installed in a per-user CPython 3.12.10 environment. Every installed package file matched the source checkout. Both the Linux development host and the VM passed 19 tests and five subtests. A cold SSH stdio connection launched the interactive service. A second SSH connection read the previous run's metadata.
 
 ## Paired table read
 
@@ -15,7 +15,7 @@ Both implementations read the same live fixture, filtered Metric rows and return
 | dos-win-mcp | 3/3 | 1 | 837, 778, 793 | 793 | 311 bytes |
 | Windows-MCP 0.9.1 | 3/3 | 1 | 1,549, 1,371, 1,549 | 1,549 | 121 bytes |
 
-Median time from submission through checking the returned rows fell by 756 ms (48.8%) for this table on W10C. Both responses used text only. The candidate returned 190 more UTF-8 bytes at the median, including run and evidence metadata. The clients used prepared scripts, so model turns, tokens and selector-discovery time are outside the measurement. [Comparison driver](../../scripts/compare_table.py)
+Median time from submission through checking the returned rows fell by 756 ms (48.8%) for this table on the VM. Both responses used text only. The candidate returned 190 more UTF-8 bytes at the median, including run and evidence metadata. The clients used prepared scripts, so model turns, tokens and selector-discovery time are outside the measurement. [Comparison driver](../../scripts/compare_table.py)
 
 ## Repeated fixture workflows
 
@@ -39,7 +39,7 @@ After each interrupted run, a fresh connection retrieved the check the worker ha
 
 We launched a new unsaved project and exercised Project Units three times. Each verified call used a captured ribbon frame to target the command, inspected 20 UI Automation controls in the resulting owned dialog, returned its PNG, invoked Cancel, and checked that the original project window regained focus. Server elapsed times were 1,328, 1,625 and 1,562 ms (median 1,562 ms). The corresponding client wall times were 1,504, 1,795 and 1,738 ms (median 1,738 ms). These timings start after setup, application launch and ribbon discovery.
 
-The main ribbon exceeded an initial UI Automation scan deadline. During development, W10C also exposed a hover tooltip that appeared in an owned-dialog preflight and a background window that Windows initially declined to focus. Those observations led to fixes in the provider deadline, dialog discovery and foreground activation paths. The subsequent cross-application test verified four switches between two fixture windows. Three real Revit startup add-in error dialogs were captured before dismissal. The test project was closed afterward.
+The main ribbon exceeded an initial UI Automation scan deadline. During development, the VM also exposed a hover tooltip that appeared in an owned-dialog preflight and a background window that Windows initially declined to focus. Those observations led to fixes in the provider deadline, dialog discovery and foreground activation paths. The subsequent cross-application test verified four switches between two fixture windows. Three real Revit startup add-in error dialogs were captured before dismissal. The test project was closed afterward.
 
 ## Screen recording
 
@@ -103,7 +103,7 @@ A five-step `act` call opened Notepad's Replace dialog and typed into it. The ke
 
 ## Comparison with other desktop agents
 
-On December 7, 2026, a separate benchmark gave nine tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's computer use on a Windows 11 laptop, not W10C. dos-win-mcp and Windows-MCP each passed 9/9 in 239 s, Terminator 9/9 in 715 s and Claude Desktop 7/9 in 317 s. One run per cell, so small differences are noise. [Read the report, notes, result data, recordings and transcripts](showdown-pilot-1/README.md). The folder lists what was left out for privacy.
+On December 7, 2026, a separate benchmark gave nine tasks to dos-win-mcp, Windows-MCP 0.9.1, Terminator 0.24.28 and Claude Desktop's computer use on a Windows 11 laptop, not this VM. dos-win-mcp and Windows-MCP each passed 9/9 in 239 s, Terminator 9/9 in 715 s and Claude Desktop 7/9 in 317 s. One run per cell, so small differences are noise. [Read the report, notes, result data, recordings and transcripts](showdown-pilot-1/README.md). The folder lists what was left out for privacy.
 
 In that run dos-win-mcp cost $1.00 against Windows-MCP's $0.91, because it sent screenshots at the laptop's 150% scaling. On December 8, after it began sending a window at the size a display at 100% scaling would show, three more passes of dos-win-mcp all passed 9/9 and averaged 226 s and $0.72. [Read the three passes](showdown-pilot-2/README.md).
 

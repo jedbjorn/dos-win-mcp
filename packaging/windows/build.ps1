@@ -1,4 +1,4 @@
-# Adapted from jedbjorn/render-it packaging/windows/build.ps1 (same owner).
+# Adapted from the Windows build script of a sister project by the same owner.
 # Windows entry point for the installer build. The work is in build.py, which runs on Linux too.
 # Needs uv on PATH; the .NET SDK for the tray app; Inno Setup 6 (or -Phase fetch-inno).
 #

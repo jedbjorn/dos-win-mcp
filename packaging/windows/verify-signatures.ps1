@@ -1,5 +1,5 @@
 <#
-  Adapted from jedbjorn/render-it packaging/windows/verify-signatures.ps1 and rst-c
+  Adapted from the signature check of a sister project by the same owner and rst-c
   build/verify-signatures.ps1 (same owner; the digest and description checks are RST-C's).
   Check the Authenticode signatures on what dos-win-mcp signs itself: the final setup EXE, the
   staged Inno uninstaller and the first-party tray files (dos-win-mcp-tray.exe, dos-win-mcp-tray.dll, DosWinMcp*.dll).

@@ -1,6 +1,6 @@
 # Showdown: pilot-1
 
-Model `claude-sonnet-5-5` at effort `high`, on `cade08`. One run per cell. Limit 600 s per run.
+Model `claude-sonnet-5-5` at effort `high`, on the Windows 11 laptop. One run per cell. Limit 600 s per run.
 
 A later change to dos-win-mcp lowered its cost from the $1.00 reported here to $0.72 a pass. [Read the three passes that measured it](../showdown-pilot-2/README.md).
 
@@ -14,7 +14,7 @@ This page is the report written by [`scripts/showdown_report.py`](../../../scrip
 - [`recordings/`](recordings/): an MP4 of the screen for each reported run of the three MCP servers, named `<task>__<contender>.mp4`.
 - [`data/transcripts/`](data/transcripts/): the headless Claude Code stream (`stream-json`) of each reported run of the three MCP servers, with every tool call and result, including the screenshots as base64.
 - [`superseded/results-round1.jsonl`](superseded/results-round1.jsonl) and [`superseded/desktop-no-hint/results.jsonl`](superseded/desktop-no-hint/results.jsonl): the result lines of the replaced first-round runs and of the Claude Desktop fixture runs without the program-name hint.
-- [`setup/`](setup/): the PowerShell scripts that installed and started Windows-MCP and Terminator on the target (`setup_tools.ps1`, then `setup_servers.ps1`, then `setup_tasks.ps1`), and `cleanup-cade08.ps1`, which removes everything the benchmark installed.
+- [`setup/`](setup/): the PowerShell scripts that installed and started Windows-MCP and Terminator on the target (`setup_tools.ps1`, then `setup_servers.ps1`, then `setup_tasks.ps1`), and `cleanup-target.ps1`, which removes everything the benchmark installed.
 
 ### Left out
 
@@ -29,7 +29,7 @@ The `recording` column of the results still names the left-out files.
 
 Running `scripts/showdown_report.py` on this folder reproduces this page except for one count. Without the Claude Desktop transcripts, the report falls back to the rule flags stored in `results.jsonl` when each run ended, and lists four Claude Desktop calls: one `Start-Process notepad.exe` and three end-of-turn recaps. With the transcripts it applies the current rules, which flag none, as above.
 
-Nothing in the included files was redacted. Before they were added they were searched for e-mail addresses, API keys and account or organisation identifiers, and none were found. What remains identifies the machine and its user folder: the device name `cade08`, Windows paths under the user's profile, file and folder names visible in the recordings (the Documents folder in a Save As dialog, an unrelated Notepad++ window left open on the desktop), and, in the transcripts, the development host's Claude Code start-up record (home folder path, installed skills and agent names, rate-limit status).
+Nothing in the included files was redacted. Before they were added they were searched for e-mail addresses, API keys and account or organisation identifiers, and none were found. What remains identifies the machine and its user folder: the laptop's device name, Windows paths under the user's profile, file and folder names visible in the recordings (the Documents folder in a Save As dialog, an unrelated Notepad++ window left open on the desktop), and, in the transcripts, the development host's Claude Code start-up record (home folder path, installed skills and agent names, rate-limit status).
 
 ## Totals
 

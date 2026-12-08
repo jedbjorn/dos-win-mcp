@@ -1,4 +1,4 @@
-# Adapted from jedbjorn/render-it .github/workflows/release.yml and rst-c's release.yml (same owner).
+# Adapted from the release workflow of a sister project by the same owner and rst-c's release.yml (same owner).
 name: Windows installer
 
 # Pull requests: build an unsigned dos-win-mcp-setup.exe on a GitHub-hosted Windows runner and

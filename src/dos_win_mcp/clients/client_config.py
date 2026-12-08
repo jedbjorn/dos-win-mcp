@@ -1,10 +1,10 @@
-# Adapted from render-it: src/render_it/client_config.py (guarded writes and lossless TOML edits).
+# Adapted from a sister project by the same owner (guarded writes and lossless TOML edits).
 """Lossless edits to one local MCP registration and guarded configuration writes.
 
 Backups: a write that adds or changes our entry keeps the file as it was just before,
 in ``<file>.dos-win-mcp.bak``. A write that removes our entry keeps no copy, and
 :func:`remove_backup` deletes the earlier one, so after Disconnect no file of ours still
-holds the registration. (Render-it copied the file before every write, removal
+holds the registration. (The sister project copied the file before every write, removal
 included, so its ``.bak`` files kept the entry after Unregister.)
 """
 

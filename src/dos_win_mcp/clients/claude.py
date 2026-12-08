@@ -1,9 +1,9 @@
-# Adapted from render-it: src/render_it/registration.py (Claude desktop app and Claude Code registration).
+# Adapted from a sister project by the same owner (Claude desktop app and Claude Code registration).
 """Register with the Claude desktop app and with Claude Code.
 
 Claude Desktop: one ``dos-win-mcp`` entry in ``claude_desktop_config.json`` in every
 configuration folder that exists (Store and classic builds), starting the ``attach``
-relay over stdio. The Store build skips an entry given by URL, which is why Render-it
+relay over stdio. The Store build skips an entry given by URL, which is why the sister project
 proved the stdio form and we use it too.
 
 Claude Code: ``claude mcp add --scope user`` with the same command, when ``claude`` is on

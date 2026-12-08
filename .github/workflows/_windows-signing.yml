@@ -1,4 +1,4 @@
-# Adapted from jedbjorn/render-it .github/workflows/_build.yml (same owner).
+# Adapted from the build workflow of a sister project by the same owner.
 name: _windows-signing (reusable)
 
 # Sign, pack, verify and smoke-test the stage that _windows-installer.yml built with sign: true,
