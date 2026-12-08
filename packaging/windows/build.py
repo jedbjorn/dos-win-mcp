@@ -131,6 +131,9 @@ def stage_python(stage: Path, work: Path, forced: str | None) -> str:
     run(uv(), "build", "--wheel", "--out-dir", wheels, source)
     wheel = next(wheels.glob("dos_win_mcp-*.whl"))
     run(uv(), "pip", "install", *common, wheel)
+    # Keep the wheel the installer carries; a release publishes it beside the installer.
+    (stage / "wheel").mkdir()
+    shutil.copyfile(wheel, stage / "wheel" / wheel.name)
     # --target writes console scripts for the build platform; the installer uses -m instead.
     shutil.rmtree(site / "bin", ignore_errors=True)
     if not (site / "dos_win_mcp" / "__init__.py").is_file():
@@ -299,6 +302,8 @@ def pack(stage: Path, out: Path, compiler: Path, signed_uninstaller: bool) -> Pa
     installer = out / "dos-win-mcp-setup.exe"
     shutil.copyfile(stage / "contents.txt", out / "dos-win-mcp-setup-contents.txt")
     shutil.copyfile(stage / "requirements.txt", out / "dos-win-mcp-setup-requirements.txt")
+    for wheel in (stage / "wheel").glob("*.whl"):
+        shutil.copyfile(wheel, out / wheel.name)
     digest = hashlib.sha256(installer.read_bytes()).hexdigest()
     size = installer.stat().st_size / 2**20
     print(f"{'Built with the signed uninstaller' if signed_uninstaller else 'Built'}: {installer} "
