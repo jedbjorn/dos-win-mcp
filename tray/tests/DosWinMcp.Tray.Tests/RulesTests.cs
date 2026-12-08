@@ -50,8 +50,10 @@ public class AgentRulesTests
     {
         Assert.True(AgentRules.ShowsComputerUse(FakeBackend.Client("claude-desktop", "Claude Desktop")));
         Assert.False(AgentRules.ShowsComputerUse(FakeBackend.Client("claude-desktop", "Claude Desktop", installed: false)));
+        Assert.True(AgentRules.ShowsComputerUse(FakeBackend.Client("chatgpt-desktop", "ChatGPT", computerUse: ComputerUseState.On)));
         Assert.False(AgentRules.ShowsComputerUse(FakeBackend.Client("codex-cli", "Codex")));
-        Assert.True(AgentRules.ShowsComputerUse(FakeBackend.Client("codex-cli", "Codex", computerUse: ComputerUseState.Off)));
+        // Claude Code reports off on Windows and refuses "on": no line.
+        Assert.False(AgentRules.ShowsComputerUse(FakeBackend.Client("claude-code", "Claude Code", computerUse: ComputerUseState.Off)));
         Assert.Equal(ComputerUseAction.Off, AgentRules.ComputerUseButton(ComputerUseState.On));
         Assert.Equal(ComputerUseAction.On, AgentRules.ComputerUseButton(ComputerUseState.Off));
         Assert.Equal(ComputerUseAction.Status, AgentRules.ComputerUseButton(ComputerUseState.Unknown));
@@ -72,7 +74,9 @@ public class AgentRulesTests
         Assert.True(AgentRules.OpenOnAgents(true, "user", none));
         Assert.False(AgentRules.OpenOnAgents(false, "user", none));
         Assert.False(AgentRules.OpenOnAgents(true, "quiet", none));
-        Assert.False(AgentRules.OpenOnAgents(true, null, none));
+        // A pip install reports no mode: user mode.
+        Assert.True(AgentRules.OpenOnAgents(true, null, none));
+        Assert.True(AgentRules.OpenOnAgents(true, "", none));
         Assert.False(AgentRules.OpenOnAgents(true, "user", one));
         Assert.False(AgentRules.OpenOnAgents(true, "user", null));
     }
@@ -81,6 +85,9 @@ public class AgentRulesTests
     [InlineData("claude-ai", "Claude Desktop")]
     [InlineData("claude-code", "Claude Code")]
     [InlineData("codex-mcp-client", "Codex")]
+    [InlineData("codex_cli_rs", "Codex")]
+    [InlineData("local-agent-mode-dos-win-mcp", "Claude Desktop")]
+    [InlineData("unknown", "Direct connection")]
     [InlineData("my-agent", "my-agent")]
     public void Client_names(string client, string name) => Assert.Equal(name, AgentRules.ClientDisplayName(client));
 }

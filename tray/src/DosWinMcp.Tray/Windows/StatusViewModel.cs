@@ -24,7 +24,7 @@ internal sealed class StatusViewModel : ObservableObject
     private string _headline = "";
     private string _explanation = "";
     private PillKind _pill;
-    private bool _canStart, _canStop, _canPause, _canResume, _canStopCurrent, _isBusy;
+    private bool _canStart, _canStop, _canPause, _canResume, _canStopCurrent, _isBusy, _up;
     private string _busyText = "";
     private string? _problem;
     private string _actionMessage = "";
@@ -85,7 +85,7 @@ internal sealed class StatusViewModel : ObservableObject
     public string BusyText { get => _busyText; private set => SetField(ref _busyText, value); }
 
     /// <summary>Start shows while the service is down, Stop and Restart while it is up.</summary>
-    public bool ShowStart => !_canStop;
+    public bool ShowStart => !_up;
 
     public bool IsLive { get => _isLive; private set => SetField(ref _isLive, value); }
 
@@ -106,7 +106,10 @@ internal sealed class StatusViewModel : ObservableObject
         get => _actionMessage;
         private set
         {
-            if (SetField(ref _actionMessage, value)) OnPropertyChanged(nameof(HasActionMessage));
+            if (!SetField(ref _actionMessage, value)) return;
+            OnPropertyChanged(nameof(HasActionMessage));
+            OnPropertyChanged(nameof(ShowActionError));
+            OnPropertyChanged(nameof(ShowActionNote));
         }
     }
 
@@ -159,7 +162,8 @@ internal sealed class StatusViewModel : ObservableObject
         var live = snapshot.Live;
         IsBusy = model.IsBusy;
         BusyText = model.BusyText;
-        CanStop = !model.IsBusy && StatusRules.IsUp(state);
+        _up = StatusRules.IsUp(state);
+        CanStop = !model.IsBusy && _up;
         OnPropertyChanged(nameof(ShowStart));
         CanStart = !model.IsBusy && StatusRules.CanStart(state);
         IsLive = live is not null;
@@ -175,10 +179,12 @@ internal sealed class StatusViewModel : ObservableObject
         else NowText = TrayStrings.Status_Idle;
         Recording = live?.Recording == true;
 
-        Sessions = live?.Sessions.Select(s => s.LastCallAt > 0
-                ? TrayStrings.Status_SessionLine(Name(s), TimeText.Ago(TimeText.FromUnix(s.LastCallAt), now))
-                : TrayStrings.Status_SessionNoCalls(Name(s)))
-            .ToList() ?? [];
+        Sessions = live is null
+            ? []
+            : AgentRules.ConnectedApps(live.Sessions).Select(a => a.LastCallAt > 0
+                    ? TrayStrings.Status_SessionLine(Name(a), TimeText.Ago(TimeText.FromUnix(a.LastCallAt), now))
+                    : TrayStrings.Status_SessionNoCalls(Name(a)))
+                .ToList();
 
         var service = snapshot.Service;
         PortText = model.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -201,16 +207,23 @@ internal sealed class StatusViewModel : ObservableObject
         RelayCommand.Refresh();
     }
 
-    private static string Name(SessionInfo s) =>
-        s.ClientVersion.Length > 0 ? AgentRules.ClientDisplayName(s.Client) + " " + s.ClientVersion : AgentRules.ClientDisplayName(s.Client);
+    private static string Name(ConnectedApp a) => a.Version.Length > 0 ? a.Name + " " + a.Version : a.Name;
 
     /// <summary>Shows an action's outcome (a menu action's failure while the window is open).</summary>
     public void ShowOutcome(ActionOutcome outcome)
     {
         ActionFailed = !outcome.Ok;
-        ActionMessage = outcome.Ok ? "" : outcome.Message;
+        ActionMessage = outcome.Message;
+        OnPropertyChanged(nameof(ShowActionError));
+        OnPropertyChanged(nameof(ShowActionNote));
         Refresh();
     }
+
+    /// <summary>A failed action's sentence, in the error banner.</summary>
+    public bool ShowActionError => HasActionMessage && ActionFailed;
+
+    /// <summary>A done action that has something to say ("Nothing was running..."), in the info banner.</summary>
+    public bool ShowActionNote => HasActionMessage && !ActionFailed;
 
     private async Task RunAsync(Func<CancellationToken, Task<ActionOutcome>> action)
     {

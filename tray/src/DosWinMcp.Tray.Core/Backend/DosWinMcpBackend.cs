@@ -19,9 +19,15 @@ public sealed class DosWinMcpBackend : IBackend, IDisposable
     public Task<BackendResult<ServiceStatus>> ServiceStatusAsync(CancellationToken cancellationToken = default) =>
         _cli.RunAsync(_cli.Arguments("service", "status"), CliBackend.StatusTimeout, BackendJson.ServiceStatus, cancellationToken);
 
-    public Task<BackendResult<ServiceActionResult>> ServiceAsync(ServiceVerb verb, CancellationToken cancellationToken = default) =>
-        _cli.RunAsync(_cli.Arguments("service", verb.ToString().ToLowerInvariant()),
-            verb == ServiceVerb.Stop ? CliBackend.ActionTimeout : CliBackend.StartTimeout, BackendJson.ServiceAction, cancellationToken);
+    public async Task<BackendResult<ServiceActionResult>> ServiceAsync(ServiceVerb verb, CancellationToken cancellationToken = default)
+    {
+        var result = await _cli.RunAsync(_cli.Arguments("service", verb.ToString().ToLowerInvariant()),
+            verb == ServiceVerb.Stop ? CliBackend.ActionTimeout : CliBackend.StartTimeout, BackendJson.ServiceAction, cancellationToken)
+            .ConfigureAwait(false);
+        // A start or restart writes a new control token; a stop removes it.
+        _control.ForgetTokens();
+        return result;
+    }
 
     public Task<BackendResult<ServiceActionResult>> SetAutostartAsync(bool on, CancellationToken cancellationToken = default) =>
         _cli.RunAsync(_cli.Arguments("service", "autostart", on ? "on" : "off"), CliBackend.ActionTimeout, BackendJson.ServiceAction,

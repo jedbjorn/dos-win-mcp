@@ -75,7 +75,8 @@ public static class StatusRules
         {
             return service.State switch
             {
-                ServiceState.Running => DisplayState.Running,
+                // Paused from the CLI: the control interface could not be asked, but service status says so.
+                ServiceState.Running => service.Paused == true ? DisplayState.Paused : DisplayState.Running,
                 ServiceState.Starting => DisplayState.Starting,
                 ServiceState.Stopped => DisplayState.Stopped,
                 _ => s.LiveError?.Kind == BackendErrorKind.Unreachable ? DisplayState.Stopped : DisplayState.Unknown,
@@ -142,6 +143,8 @@ public static class StatusRules
     public static string? Problem(TraySnapshot s, int port)
     {
         ArgumentNullException.ThrowIfNull(s);
+        // The CLI's own sentence comes first: a service older than 0.3.0, another program on the port, a stale task.
+        if (s.Service is { Detail.Length: > 0 } detailed && s.ServiceError is null) return detailed.Detail;
         if (s.Live is not null) return null;
         if (s.Service is { State: ServiceState.Running } && s.LiveError is { } live)
         {

@@ -105,8 +105,11 @@ public sealed class AgentsModel
             }
             else
             {
-                _log($"clients {(connect ? "connect" : "disconnect")} {id}: {result.Error!.Message} {result.Error.Detail}");
-                note = AgentNote.Problem(result.Error!.Message);
+                _log($"clients {(connect ? "connect" : "disconnect")} {id}: {result.Error!.Code}: {result.Error.Message} {result.Error.Detail}");
+                // A failed write still carries the app's row, with the settings to paste by hand (Copy settings).
+                if (result.Error.Reply is { } reply && BackendJson.ClientAction(reply).Client is { Id.Length: > 0 } client && client.Id == id)
+                    Replace(client);
+                note = AgentNote.Problem(result.Error.Message);
             }
         }
         finally
@@ -134,19 +137,26 @@ public sealed class AgentsModel
             {
                 var value = result.Value!;
                 if (Clients?.FirstOrDefault(c => c.Id == id) is { } client) Replace(client with { ComputerUse = value.State });
-                var steps = value.ManualSteps;
-                string message;
-                if (value.NeedsAdmin) message = TrayStrings.ComputerUse_NeedsAdmin;
-                else if (steps.Count > 0) message = TrayStrings.ComputerUse_ManualSteps;
-                else if (value.Message.Length > 0) message = value.Message;
-                else message = TrayStrings.ComputerUse_Now(AgentRules.ComputerUseText(value.State));
-                // needs_admin or manual steps: the backend changed nothing (contract); the row lists the steps.
-                note = new AgentNote(!value.NeedsAdmin && steps.Count == 0, message, steps);
+                // Done; manual_steps here are what is left for the user (ChatGPT: restart it), listed under the message.
+                var message = value.Message.Length > 0 ? value.Message : TrayStrings.ComputerUse_Now(AgentRules.ComputerUseText(value.State));
+                note = new AgentNote(true, message, value.ManualSteps);
             }
             else
             {
-                _log($"clients computer-use {id}: {result.Error!.Message} {result.Error.Detail}");
-                note = AgentNote.Problem(result.Error!.Message);
+                _log($"clients computer-use {id}: {result.Error!.Code}: {result.Error.Message} {result.Error.Detail}");
+                // Not done (Claude Desktop's "off" needs a policy only an administrator can set): the reply's steps say how.
+                var steps = (IReadOnlyList<string>)[];
+                var message = result.Error.Message;
+                if (result.Error.Reply is { } reply)
+                {
+                    var value = BackendJson.ComputerUseResult(reply);
+                    steps = value.ManualSteps;
+                    if (value.NeedsAdmin && steps.Count > 0 && BackendJson.Str(reply, "message").Length == 0) message = TrayStrings.ComputerUse_NeedsAdmin;
+                    else if (steps.Count > 0 && BackendJson.Str(reply, "message").Length == 0) message = TrayStrings.ComputerUse_ManualSteps;
+                    if (value.State != ComputerUseState.Unknown && Clients?.FirstOrDefault(c => c.Id == id) is { } client)
+                        Replace(client with { ComputerUse = value.State });
+                }
+                note = new AgentNote(false, message, steps);
             }
         }
         finally

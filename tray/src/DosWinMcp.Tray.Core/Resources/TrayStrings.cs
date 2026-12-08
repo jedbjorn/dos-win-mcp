@@ -231,6 +231,8 @@ public static class TrayStrings
 
     public static string Client_Unknown => Get(nameof(Client_Unknown));
 
+    public static string Client_Direct => Get(nameof(Client_Direct));
+
     public static string Settings_Appearance => Get(nameof(Settings_Appearance));
 
     public static string Settings_Theme => Get(nameof(Settings_Theme));
@@ -306,6 +308,8 @@ public static class TrayStrings
     public static string Busy_AlreadyWorking => Get(nameof(Busy_AlreadyWorking));
 
     public static string Action_NotRunning => Get(nameof(Action_NotRunning));
+
+    public static string Action_NothingToStop => Get(nameof(Action_NothingToStop));
 
     public static string Quit_Heading => Get(nameof(Quit_Heading));
 

@@ -36,11 +36,14 @@ public sealed partial class CliBackend
         _log = log ?? (_ => { });
     }
 
-    /// <summary>The command line after the program and its prefix: <paramref name="command"/>, then <c>--port N</c> for service commands, then <c>--json</c>.</summary>
+    /// <summary>
+    /// The command line after the program and its prefix: <paramref name="command"/>, then <c>--port N</c> (the service
+    /// commands use it for the service, the clients commands to see which apps are connected), then <c>--json</c>.
+    /// </summary>
     public IReadOnlyList<string> Arguments(params string[] command)
     {
         var args = new List<string>(command);
-        if (command.Length > 0 && command[0] == "service" && _port() is { } port)
+        if (command.Length > 0 && command[0] is "service" or "clients" && _port() is { } port)
         {
             args.Add("--port");
             args.Add(port.ToString(CultureInfo.InvariantCulture));
@@ -98,10 +101,11 @@ public sealed partial class CliBackend
         {
             var (code, message) = BackendJson.ErrorOf(reply);
             _log($"cli {label}: exit {result.ExitCode}, error {code}: {message}");
-            return BackendResult<JsonElement>.Fail(BackendErrorKind.Failed, code.Length > 0 ? code : "failed",
-                message.Length > 0 ? message : TrayStrings.Error_Failed, Tail(result.StdErr));
+            return BackendResult<JsonElement>.Fail(new BackendError(BackendErrorKind.Failed, code.Length > 0 ? code : "failed",
+                message.Length > 0 ? message : TrayStrings.Error_Failed, Tail(result.StdErr), reply));
         }
-        _log($"cli {label}: ok");
+        // The status poll runs every few seconds; only its failures are worth a line.
+        if (!(command.Count > 1 && command[0] == "service" && command[1] == "status")) _log($"cli {label}: ok");
         return BackendResult<JsonElement>.Success(reply);
     }
 

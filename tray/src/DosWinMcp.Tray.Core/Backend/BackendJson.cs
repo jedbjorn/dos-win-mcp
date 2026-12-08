@@ -58,7 +58,9 @@ public static class BackendJson
         Elevated: Bool(o, "elevated"),
         Task: Str(o, "task"),
         Log: Str(o, "log"),
-        InstallMode: Str(o, "install_mode"));
+        InstallMode: Str(o, "install_mode"),
+        Paused: Bool(o, "paused"),
+        Detail: Str(o, "detail"));
 
     /// <summary>A lifecycle reply: its status fields when it carries a <c>state</c>, and <c>autostart</c> on its own.</summary>
     public static ServiceActionResult ServiceAction(JsonElement o) => new(
@@ -82,7 +84,8 @@ public static class BackendJson
         Elevated: Bool(o, "elevated") ?? false,
         User: Str(o, "user"),
         Sessions: Array(o, "sessions").Select(s => new SessionInfo(
-            Str(s, "client"), Str(s, "client_version"), Num(s, "connected_at") ?? 0, Num(s, "last_call_at") ?? 0)).ToList(),
+            Str(s, "client"), Str(s, "client_version"), Num(s, "connected_at") ?? 0, Num(s, "last_call_at") ?? 0,
+            Num(s, "last_seen") ?? Math.Max(Num(s, "connected_at") ?? 0, Num(s, "last_call_at") ?? 0))).ToList(),
         Current: o.TryGetProperty("current", out var c) && c.ValueKind == JsonValueKind.Object
             ? new CurrentCall(Long(c, "seq") ?? 0, Str(c, "tool"), Str(c, "client"), Num(c, "started_at") ?? 0)
             : null,

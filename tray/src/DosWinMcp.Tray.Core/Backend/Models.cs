@@ -23,10 +23,12 @@ public sealed record ServiceStatus(
     bool? Elevated = null,
     string Task = "",
     string Log = "",
-    string InstallMode = "");
+    string InstallMode = "",
+    bool? Paused = null,
+    string Detail = "");
 
 /// <summary>One MCP session the service holds (<c>status.sessions[]</c>).</summary>
-public sealed record SessionInfo(string Client, string ClientVersion, double ConnectedAt, double LastCallAt);
+public sealed record SessionInfo(string Client, string ClientVersion, double ConnectedAt, double LastCallAt, double LastSeen = 0);
 
 /// <summary>The tool call in progress (<c>status.current</c>).</summary>
 public sealed record CurrentCall(long Seq, string Tool, string Client, double StartedAt);

@@ -1,7 +1,7 @@
 // dos-win-mcp's own: the client for the service's control interface (contract "Control interface"): HTTP on
 // 127.0.0.1:<port> under /control/v1/, a bearer token read from %LOCALAPPDATA%\dos-win-mcp\control-<port>.token, no
-// proxy, no Origin header. The token is cached per port and read again once when the service refuses it (it writes a
-// new one at each start).
+// proxy, no Origin header. The token is cached per port and read again when the service refuses it, when the service
+// does not answer, and after a start or restart (the service writes a new one at each start and removes it at exit).
 
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -74,8 +74,15 @@ public sealed class ControlClient : IDisposable
             "activity?after=" + after.ToString(CultureInfo.InvariantCulture) + "&limit=" + limit.ToString(CultureInfo.InvariantCulture),
             ReadTimeout, BackendJson.ActivityPage, cancellationToken);
 
+    /// <summary>
+    /// A POST. The value is true except for a cancel with nothing to stop: <c>{"ok": true, "cancelled": false}</c>.
+    /// </summary>
     public Task<BackendResult<bool>> PostAsync(int port, ControlAction action, CancellationToken cancellationToken) =>
-        SendAsync(port, HttpMethod.Post, action.ToString().ToLowerInvariant(), ActionTimeout, _ => true, cancellationToken);
+        SendAsync(port, HttpMethod.Post, action.ToString().ToLowerInvariant(), ActionTimeout,
+            reply => action != ControlAction.Cancel || (BackendJson.Bool(reply, "cancelled") ?? true), cancellationToken);
+
+    /// <summary>Forgets the cached tokens: the service writes a new one at every start.</summary>
+    public void ForgetTokens() => _tokens.Clear();
 
     /// <summary>The request URL: always 127.0.0.1, so the Host header is what the service accepts.</summary>
     public static Uri Url(int port, string path) =>
@@ -119,6 +126,8 @@ public sealed class ControlClient : IDisposable
             }
             catch (HttpRequestException ex)
             {
+                // Not running: the token goes with the service, and the next start writes a new one.
+                _tokens.TryRemove(port, out _);
                 return BackendResult<T>.Fail(BackendErrorKind.Unreachable, "unreachable", TrayStrings.Error_ServiceUnreachable, ex.Message);
             }
 

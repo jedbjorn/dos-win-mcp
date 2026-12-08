@@ -114,6 +114,7 @@
   <data name="ComputerUse_ManualSteps" xml:space="preserve"><value>dos-win-mcp cannot change this for you. To do it yourself:</value></data>
   <data name="ComputerUse_Now" xml:space="preserve"><value>Built-in computer use is now: {0}.</value></data>
   <data name="Client_Unknown" xml:space="preserve"><value>An unnamed app</value></data>
+  <data name="Client_Direct" xml:space="preserve"><value>Direct connection</value></data>
   <data name="Settings_Appearance" xml:space="preserve"><value>Appearance</value></data>
   <data name="Settings_Theme" xml:space="preserve"><value>Theme</value></data>
   <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
@@ -152,6 +153,7 @@
   <data name="Busy_Restarting" xml:space="preserve"><value>Restarting the service</value></data>
   <data name="Busy_AlreadyWorking" xml:space="preserve"><value>dos-win-mcp is still busy with the last request. Try again in a moment.</value></data>
   <data name="Action_NotRunning" xml:space="preserve"><value>The service is not running.</value></data>
+  <data name="Action_NothingToStop" xml:space="preserve"><value>Nothing was running, so there was nothing to stop.</value></data>
   <data name="Quit_Heading" xml:space="preserve"><value>Stop the service too?</value></data>
   <data name="Quit_Message" xml:space="preserve"><value>The service is running. If you keep it running, agents can still use this computer after you quit this app.</value></data>
   <data name="Quit_StopAndQuit" xml:space="preserve"><value>Stop and quit</value></data>

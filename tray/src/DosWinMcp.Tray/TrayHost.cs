@@ -457,14 +457,17 @@ internal sealed class TrayHost : ITrayHost, IDisposable
             Quit: () => _dispatcher.BeginInvoke(() => _ = QuitFromMenuAsync()));
     }
 
-    /// <summary>A menu action: run it; a failure is shown on the Status page if the window is open, else as a notification.</summary>
+    /// <summary>
+    /// A menu action: run it; a failure, or a note ("Nothing was running..."), is shown on the Status page if the window
+    /// is open, else as a notification.
+    /// </summary>
     private void RunFromMenu(Func<TrayModel, Task<ActionOutcome>> action) => _dispatcher.BeginInvoke(async () =>
     {
         if (_model is null) return;
         try
         {
             var outcome = await action(_model);
-            if (outcome.Ok) return;
+            if (outcome.Ok && outcome.Message.Length == 0) return;
             if (WindowVisible) _window!.ViewModel.Status.ShowOutcome(outcome);
             else _icon?.ShowNotification(TrayStrings.Notice_Title, outcome.Message);
         }

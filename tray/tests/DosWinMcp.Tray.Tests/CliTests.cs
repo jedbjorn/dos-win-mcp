@@ -103,14 +103,27 @@ public class CliBackendTests
     }
 
     [Fact]
-    public async Task A_configured_port_is_passed_to_service_commands_only()
+    public async Task A_configured_port_is_passed_to_service_and_clients_commands()
     {
         var (backend, runner) = Make(new CommandResult(0, """{"ok": true, "clients": []}""", "", false), port: 9000);
         await backend.ServiceAsync(ServiceVerb.Start);
         await backend.ListClientsAsync();
         Assert.Equal(["-I", "-B", "-m", "dos_win_mcp", "service", "start", "--port", "9000", "--json"], runner.Runs[0].Args);
         Assert.Equal(CliBackend.StartTimeout, runner.Runs[0].Timeout);
-        Assert.Equal(["-I", "-B", "-m", "dos_win_mcp", "clients", "list", "--json"], runner.Runs[1].Args);
+        // clients uses the port to see which apps are connected.
+        Assert.Equal(["-I", "-B", "-m", "dos_win_mcp", "clients", "list", "--port", "9000", "--json"], runner.Runs[1].Args);
+    }
+
+    [Fact]
+    public async Task A_failure_keeps_the_whole_reply()
+    {
+        var (backend, _) = Make(new CommandResult(1, """
+            {"ok": false, "error": "needs_admin", "state": "on", "needs_admin": true,
+             "manual_steps": ["Ask an administrator to set the policy."], "message": "Only an administrator can turn this off."}
+            """, "", false));
+        var result = await backend.ComputerUseAsync("claude-desktop", ComputerUseAction.Off);
+        Assert.Equal("needs_admin", result.Error!.Code);
+        Assert.Equal(["Ask an administrator to set the policy."], BackendJson.ComputerUseResult(result.Error.Reply!.Value).ManualSteps);
     }
 
     [Fact]

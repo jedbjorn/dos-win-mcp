@@ -30,6 +30,20 @@ public sealed class FakeBackend : IBackend
     /// <summary>Per client: what <c>computer-use</c> answers.</summary>
     public Dictionary<string, ComputerUseResult> ComputerUseAnswers { get; } = [];
 
+    /// <summary>Per client: how <c>computer-use</c> fails (the real CLI's <c>{"ok": false, ...}</c>, kept in <see cref="BackendError.Reply"/>).</summary>
+    public Dictionary<string, BackendError> ComputerUseFailures { get; } = [];
+
+    /// <summary>Per client: how <c>connect</c> / <c>disconnect</c> fail.</summary>
+    public Dictionary<string, BackendError> ClientFailures { get; } = [];
+
+    /// <summary>A CLI failure as the real backend gives it: the code, the message, and the whole reply.</summary>
+    public static BackendError CliFailure(string json)
+    {
+        var reply = BackendJson.ParseObject(json) ?? throw new ArgumentException("not a JSON object", nameof(json));
+        var (code, message) = BackendJson.ErrorOf(reply);
+        return new BackendError(BackendErrorKind.Failed, code, message, "", reply);
+    }
+
     public static ClientInfo Client(string id, string name, bool installed = true, bool registered = false, bool connected = false,
                                     ComputerUseState computerUse = ComputerUseState.Unknown, string snippet = "", string hint = "") =>
         new(id, name, installed, registered, connected, hint, computerUse, snippet, "");
@@ -75,6 +89,7 @@ public sealed class FakeBackend : IBackend
     public Task<BackendResult<ClientActionResult>> ClientAsync(string clientId, bool connect, CancellationToken cancellationToken = default)
     {
         if (CliProblem<ClientActionResult>("clients " + (connect ? "connect " : "disconnect ") + clientId) is { } problem) return Task.FromResult(problem);
+        if (ClientFailures.TryGetValue(clientId, out var failure)) return Task.FromResult(BackendResult<ClientActionResult>.Fail(failure));
         var index = Clients.FindIndex(c => c.Id == clientId);
         if (index < 0) return Task.FromResult(BackendResult<ClientActionResult>.Fail(BackendErrorKind.Failed, "unknown_client", "No such app."));
         Clients[index] = Clients[index] with { Registered = connect, Connected = false };
@@ -85,6 +100,7 @@ public sealed class FakeBackend : IBackend
     {
         if (CliProblem<ComputerUseResult>("clients computer-use " + clientId + " " + action.ToString().ToLowerInvariant()) is { } problem)
             return Task.FromResult(problem);
+        if (ComputerUseFailures.TryGetValue(clientId, out var failure)) return Task.FromResult(BackendResult<ComputerUseResult>.Fail(failure));
         return Task.FromResult(BackendResult<ComputerUseResult>.Success(
             ComputerUseAnswers.TryGetValue(clientId, out var answer) ? answer : new ComputerUseResult(ComputerUseState.Off, false, [], "")));
     }
@@ -114,14 +130,16 @@ public sealed class FakeBackend : IBackend
     public Task<BackendResult<bool>> ControlAsync(int port, ControlAction action, CancellationToken cancellationToken = default)
     {
         if (ControlProblem<bool>("control " + action.ToString().ToLowerInvariant(), port) is { } problem) return Task.FromResult(problem);
+        var value = true;
         switch (action)
         {
             case ControlAction.Pause: Paused = true; break;
             case ControlAction.Resume: Paused = false; break;
-            case ControlAction.Cancel: Current = null; break;
+            // {"ok": true, "cancelled": false} when nothing was running.
+            case ControlAction.Cancel: value = Current is not null; Current = null; break;
             case ControlAction.Shutdown: State = ServiceState.Stopped; break;
         }
-        return Task.FromResult(BackendResult<bool>.Success(true));
+        return Task.FromResult(BackendResult<bool>.Success(value));
     }
 }
 

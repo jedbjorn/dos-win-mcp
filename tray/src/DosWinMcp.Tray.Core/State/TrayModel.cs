@@ -215,7 +215,8 @@ public sealed class TrayModel
         _log($"control {action.ToString().ToLowerInvariant()} (asked by the user)");
         var result = await _backend.ControlAsync(Port, action, cancellationToken);
         await TickAsync(windowVisible: true, wantActivity: false, cancellationToken);
-        if (result.Ok) return ActionOutcome.Done();
+        if (result.Ok)
+            return action == ControlAction.Cancel && !result.Value ? ActionOutcome.Done(TrayStrings.Action_NothingToStop) : ActionOutcome.Done();
         _log($"control {action.ToString().ToLowerInvariant()}: {result.Error!.Message}{Detail(result.Error)}");
         return ActionOutcome.Failed(result.Error.Message);
     }

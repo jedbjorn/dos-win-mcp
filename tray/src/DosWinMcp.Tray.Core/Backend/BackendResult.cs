@@ -34,7 +34,11 @@ public enum BackendErrorKind
 /// <param name="Code">The backend's error code when it gave one (<c>"error"</c>), else the kind in snake case.</param>
 /// <param name="Message">One plain sentence for the window.</param>
 /// <param name="Detail">Technical detail for the log (stderr, exception text); never shown as the main text.</param>
-public sealed record BackendError(BackendErrorKind Kind, string Code, string Message, string Detail = "");
+/// <param name="Reply">
+/// The backend's whole <c>{"ok": false, ...}</c> object when it gave one: a failed <c>clients connect</c> still carries the
+/// app's row (with the settings to paste), a failed <c>computer-use</c> its <c>manual_steps</c>.
+/// </param>
+public sealed record BackendError(BackendErrorKind Kind, string Code, string Message, string Detail = "", System.Text.Json.JsonElement? Reply = null);
 
 public sealed record BackendResult<T>
 {

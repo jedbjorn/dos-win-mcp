@@ -69,9 +69,12 @@ public static class AgentRules
         _ => "",
     };
 
-    /// <summary>The computer-use line is shown: an installed app that has the feature, or one whose state the backend knows.</summary>
+    /// <summary>
+    /// The computer-use line is shown for an installed app with a built-in feature to turn off (Claude Desktop, ChatGPT).
+    /// Claude Code reports it off on Windows and refuses "on" (<c>not_supported</c>), so it gets no line.
+    /// </summary>
     public static bool ShowsComputerUse(ClientInfo c) =>
-        c.Id != OtherId && c.Installed && (BuiltInComputerUse.Contains(c.Id) || c.ComputerUse != ComputerUseState.Unknown);
+        c.Installed && BuiltInComputerUse.Contains(c.Id);
 
     public static string ComputerUseText(ComputerUseState state) => state switch
     {
@@ -100,12 +103,13 @@ public static class AgentRules
         clients.Where(c => c.Id != OtherId).Concat(clients.Where(c => c.Id == OtherId)).ToList();
 
     /// <summary>
-    /// First run of a user-mode install opens on Agents when no app is set up yet (contract "Tray app"). Null clients
-    /// (not read yet, or the read failed) never move the page.
+    /// First run of a user-mode install opens on Agents when no app is set up yet (contract "Tray app"). No mode
+    /// (a pip install: <c>install_mode</c> is null) counts as user mode; only a quiet install stays on Status. Null
+    /// clients (not read yet, or the read failed) never move the page.
     /// </summary>
     public static bool OpenOnAgents(bool firstRun, string? installMode, IReadOnlyList<ClientInfo>? clients) =>
         firstRun
-        && string.Equals(installMode, "user", StringComparison.OrdinalIgnoreCase)
+        && (string.IsNullOrEmpty(installMode) || string.Equals(installMode, "user", StringComparison.OrdinalIgnoreCase))
         && clients is not null
         && !clients.Any(c => c.Registered);
 
@@ -119,11 +123,38 @@ public static class AgentRules
         var key = client.Trim().ToLowerInvariant();
         return key switch
         {
-            "claude-ai" or "claude-desktop" or "claude desktop" => "Claude Desktop",
+            // Claude Desktop connects twice by design: its chat (claude-ai) and its local agent.
+            "claude-ai" or "claude-desktop" or "claude desktop" or "local-agent-mode-dos-win-mcp" => "Claude Desktop",
             "claude-code" or "claude code" => "Claude Code",
-            "codex-mcp-client" or "codex" or "codex-cli" => "Codex",
+            "codex-mcp-client" or "codex" or "codex-cli" or "codex_cli_rs" => "Codex",
             "chatgpt" or "chatgpt-desktop" or "openai-codex" => "ChatGPT",
+            // Calls from a program that talks HTTP to the service directly, without `dos-win-mcp attach`.
+            "unknown" => TrayStrings.Client_Direct,
             _ => client.Trim(),
         };
     }
+
+    /// <summary>
+    /// The Status page's "Agents connected now": one row per app, so Claude Desktop's two sessions read as one. Most
+    /// recently seen first; the version and the last call are the newest the app's sessions report.
+    /// </summary>
+    public static IReadOnlyList<ConnectedApp> ConnectedApps(IReadOnlyList<SessionInfo> sessions)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        return sessions
+            .GroupBy(s => ClientDisplayName(s.Client), StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var newest = g.OrderByDescending(s => s.LastSeen).ToList();
+                return new ConnectedApp(g.Key,
+                    newest.Select(s => s.ClientVersion).FirstOrDefault(v => v.Length > 0) ?? "",
+                    g.Max(s => s.LastCallAt),
+                    g.Max(s => s.LastSeen));
+            })
+            .OrderByDescending(a => a.LastSeen)
+            .ToList();
+    }
 }
+
+/// <summary>One row of "Agents connected now". <paramref name="LastCallAt"/> is 0 when the app has made no call.</summary>
+public sealed record ConnectedApp(string Name, string Version, double LastCallAt, double LastSeen);
