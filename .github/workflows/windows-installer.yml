@@ -90,17 +90,23 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "version $version, tag $TAG, prerelease $prerelease"
 
+  build-to-sign:
+    needs: [version, tests]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_windows-installer.yml
+    with:
+      sign: true
+
   # Only this caller grants OIDC: a called workflow cannot exceed its caller's permissions. Inside
   # it, only the two signing jobs ask for id-token, and the token is good only in the `signing`
   # environment, which admits v* tags only.
   signed:
-    needs: [version, tests]
+    needs: build-to-sign
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/_windows-installer.yml
-    with:
-      sign: true
+    uses: ./.github/workflows/_windows-signing.yml
 
   release:
     name: Publish the release

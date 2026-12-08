@@ -66,7 +66,7 @@ Inno Setup embeds the uninstaller it wrote in the `uninstaller` phase only if th
 
 ## Continuous integration and releases
 
-`.github/workflows/windows-installer.yml` builds on a GitHub-hosted `windows-latest` runner. The reusable `_windows-installer.yml` does the build; its `sign` input decides whether it signs.
+`.github/workflows/windows-installer.yml` builds on a GitHub-hosted `windows-latest` runner. The reusable `_windows-installer.yml` stages the build; its `sign` input says whether to pack it there unsigned or hand it to `_windows-signing.yml`, which holds the signing jobs. Only the tag run calls `_windows-signing.yml`, so a pull request's run never references a job that asks for an OIDC token.
 
 **Every run** first runs the tests on `ubuntu-latest`: `pytest` and the tray's `dotnet test`. Nothing builds if they fail.
 

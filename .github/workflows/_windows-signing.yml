@@ -1,0 +1,248 @@
+# Adapted from jedbjorn/render-it .github/workflows/_build.yml (same owner).
+name: _windows-signing (reusable)
+
+# Sign, pack, verify and smoke-test the stage that _windows-installer.yml built with sign: true,
+# in the same run. Signing order, as in the sister apps: first-party tray files, then the Inno
+# uninstaller (two-pass build), then the final EXE. Bundled third-party files keep their
+# publishers' signatures.
+#
+# Only `sign-parts` and `sign-installer` run in the `signing` environment with `id-token: write`;
+# they download artifacts, log in, sign and check the signatures, and run nothing else. `pack` and
+# `verify` have no OIDC permission. The environment admits v* tags only and holds the six values
+# below as environment variables; the federated credential's subject is
+# repo:jedbjorn@267177294/dos-win-mcp@1483781084:environment:signing.
+# Only the v* tag caller, which grants id-token: write, calls this workflow.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  UV_NO_PROGRESS: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  sign-parts:
+    name: Sign the tray app and the uninstaller
+    runs-on: windows-latest
+    timeout-minutes: 20
+    environment: signing
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: stage
+          path: ${{ runner.temp }}/stage
+      - name: List the files to sign
+        id: files
+        run: |
+          $stage = "$env:RUNNER_TEMP\stage"
+          $tray = @(Get-ChildItem -LiteralPath "$stage\tray" -File |
+            Where-Object { $_.Name -in @('dos-win-mcp-tray.exe', 'dos-win-mcp-tray.dll') -or $_.Name -like 'DosWinMcp*.dll' } |
+            ForEach-Object FullName)
+          if ($tray.Count -lt 3) { throw "Expected the tray exe and its DLLs, found: $($tray -join ', ')" }
+          $e32 = @(Get-ChildItem -LiteralPath "$stage\uninstaller" -Filter 'uninst-*.e32' -File)
+          if ($e32.Count -ne 1) { throw "Expected one uninstaller, found $($e32.Count)." }
+          # The signing tool picks the file type by extension.
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\signed" | Out-Null
+          Copy-Item -LiteralPath $e32[0].FullName "$env:RUNNER_TEMP\signed\uninstaller.exe"
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "files=$($tray -join ','),$env:RUNNER_TEMP\signed\uninstaller.exe"
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "e32=$($e32[0].Name)"
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: Azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ steps.files.outputs.files }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Designs/OS
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Collect the signed files and check they are signed
+        env:
+          E32: ${{ steps.files.outputs.e32 }}
+        run: |
+          $stage = "$env:RUNNER_TEMP\stage"
+          $out = "$env:RUNNER_TEMP\signed-parts"
+          New-Item -ItemType Directory "$out\tray", "$out\uninstaller" | Out-Null
+          Get-ChildItem -LiteralPath "$stage\tray" -File |
+            Where-Object { $_.Name -in @('dos-win-mcp-tray.exe', 'dos-win-mcp-tray.dll') -or $_.Name -like 'DosWinMcp*.dll' } |
+            Copy-Item -Destination "$out\tray"
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP\signed\uninstaller.exe" "$out\uninstaller\$env:E32"
+          foreach ($file in Get-ChildItem -LiteralPath $out -Recurse -File) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw "$($file.Name) is not signed: $($sig.Status)" }
+            Write-Host "signed: $($file.Name)"
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-parts
+          path: ${{ runner.temp }}/signed-parts/
+          if-no-files-found: error
+          retention-days: 1
+
+  pack:
+    name: Pack with the signed parts
+    needs: sign-parts
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: stage
+          path: ${{ runner.temp }}/stage
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-parts
+          path: ${{ runner.temp }}/signed-parts
+      - uses: actions/download-artifact@v8
+        with:
+          name: inno
+          path: ${{ runner.temp }}/inno
+      - name: uv (newest)
+        run: |
+          $dir = "$env:RUNNER_TEMP\uv"
+          $env:UV_INSTALL_DIR = $dir
+          $env:UV_NO_MODIFY_PATH = '1'
+          Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $dir
+      - name: Pack the installer with the signed uninstaller and tray files
+        run: |
+          Copy-Item -Path "$env:RUNNER_TEMP\signed-parts\*" -Destination "$env:RUNNER_TEMP\stage" -Recurse -Force
+          $env:DWM_ISCC = "$env:RUNNER_TEMP\inno\ISCC.exe"
+          ./packaging/windows/build.ps1 -Phase pack -Stage "$env:RUNNER_TEMP\stage" -Out dist -SignedUninstaller
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packed
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign-installer:
+    name: Sign the installer
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 20
+    environment: signing
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packed
+          path: ${{ runner.temp }}/dist
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: Azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ runner.temp }}\dist\dos-win-mcp-setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Designs/OS
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Check the signature
+        run: |
+          $sig = Get-AuthenticodeSignature -LiteralPath "$env:RUNNER_TEMP\dist\dos-win-mcp-setup.exe"
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw "The installer is not signed: $($sig.Status)" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-installer
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  verify:
+    name: Verify, smoke-test and checksum the signed build
+    needs: sign-installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: stage
+          path: ${{ runner.temp }}/stage
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-parts
+          path: ${{ runner.temp }}/signed-parts
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-installer
+          path: dist
+      - name: Verify every signature
+        run: |
+          Copy-Item -Path "$env:RUNNER_TEMP\signed-parts\*" -Destination "$env:RUNNER_TEMP\stage" -Recurse -Force
+          ./packaging/windows/verify-signatures.ps1 -Installer dist\dos-win-mcp-setup.exe -Stage "$env:RUNNER_TEMP\stage"
+      - name: Install and uninstall in quiet mode
+        run: ./packaging/windows/smoke-install.ps1 -Installer dist\dos-win-mcp-setup.exe -Mode quiet -Signed
+      # From the final bytes, after signing and verification: the two files a release publishes.
+      - name: SHA256SUMS.txt
+        run: ./packaging/windows/checksums.ps1 -Dist dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dos-win-mcp-setup-signed
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
