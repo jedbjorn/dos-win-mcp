@@ -2,7 +2,7 @@
   Adapted from jedbjorn/render-it packaging/windows/verify-signatures.ps1 and rst-c
   build/verify-signatures.ps1 (same owner; the digest and description checks are RST-C's).
   Check the Authenticode signatures on what dos-win-mcp signs itself: the final setup EXE, the
-  staged Inno uninstaller and the first-party tray files (dos-win-mcp-tray.exe, DosWinMcp*.dll).
+  staged Inno uninstaller and the first-party tray files (dos-win-mcp-tray.exe, dos-win-mcp-tray.dll, DosWinMcp*.dll).
   Signed (the default): every one must be Valid, signed by -Signer, timestamped, with a SHA-256
   digest and -Description as the program name; the uninstaller and the tray must be present.
   -Unsigned: every one present must be unsigned. Bundled third-party files (Python, its wheels,
@@ -96,7 +96,7 @@ try {
     $tray = Join-Path $Stage 'tray'
     if (!$Unsigned -and !(Test-Path -LiteralPath $tray)) { throw "No tray app in $tray." }
     if (Test-Path -LiteralPath $tray) {
-        $own = @(Get-ChildItem -LiteralPath $tray -File | Where-Object { $_.Name -eq 'dos-win-mcp-tray.exe' -or $_.Name -like 'DosWinMcp*.dll' })
+        $own = @(Get-ChildItem -LiteralPath $tray -File | Where-Object { $_.Name -in @('dos-win-mcp-tray.exe', 'dos-win-mcp-tray.dll') -or $_.Name -like 'DosWinMcp*.dll' })
         if (!($own.Name -contains 'dos-win-mcp-tray.exe')) { throw "No dos-win-mcp-tray.exe in $tray." }
         foreach ($file in $own) { Assert-Signature $file.FullName "staged tray $($file.Name)" }
     }

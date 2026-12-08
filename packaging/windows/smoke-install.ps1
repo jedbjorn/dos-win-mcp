@@ -62,7 +62,7 @@ Write-Host "Installed: $Dir (install.json $($installed | ConvertTo-Json -Compres
 $own = @(Get-Item -LiteralPath (Join-Path $Dir 'unins000.exe'))
 $tray = Join-Path $Dir 'tray'
 if (Test-Path -LiteralPath $tray) {
-    $own += @(Get-ChildItem -LiteralPath $tray -File | Where-Object { $_.Name -eq 'dos-win-mcp-tray.exe' -or $_.Name -like 'DosWinMcp*.dll' })
+    $own += @(Get-ChildItem -LiteralPath $tray -File | Where-Object { $_.Name -in @('dos-win-mcp-tray.exe', 'dos-win-mcp-tray.dll') -or $_.Name -like 'DosWinMcp*.dll' })
 }
 $name = [Security.Cryptography.X509Certificates.X509NameType]::SimpleName
 foreach ($file in $own) {

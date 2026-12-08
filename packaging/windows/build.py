@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 WINDOWS = os.name == "nt"
 PLATFORM = "x86_64-pc-windows-msvc"
 TRAY_EXE = "dos-win-mcp-tray.exe"
-TRAY_PROJECT = ROOT / "tray" / "DosWinMcp.Tray" / "DosWinMcp.Tray.csproj"
+TRAY_PROJECT = ROOT / "tray" / "src" / "DosWinMcp.Tray" / "DosWinMcp.Tray.csproj"
 INNO_MAJOR = 6
 
 
@@ -177,18 +177,31 @@ def stage_tray(stage: Path, version: str) -> None:
     if not TRAY_PROJECT.is_file():
         raise BuildError(f"Missing the tray project {TRAY_PROJECT.relative_to(ROOT)}. "
                          "Pass --skip-tray to build an installer without it.")
-    dotnet = shutil.which("dotnet")
+    # As tray/build.sh: $DOTNET, else dotnet on PATH, else a user install from dotnet-install (~/.dotnet).
+    home_dotnet = Path.home() / ".dotnet" / ("dotnet.exe" if WINDOWS else "dotnet")
+    dotnet = os.environ.get("DOTNET") or shutil.which("dotnet") or (str(home_dotnet) if home_dotnet.is_file() else None)
     if not dotnet:
         raise BuildError("The .NET SDK (dotnet) is not on PATH; it publishes the tray app. "
                          "Pass --skip-tray to build an installer without it.")
+    # The whole WPF runtime ships (no trimming); debug symbols do not.
     args = [dotnet, "publish", TRAY_PROJECT, "-c", "Release", "-r", "win-x64", "--self-contained", "true",
-            "-o", stage / "tray", "--nologo"]
+            "-p:DebugType=none", "-p:DebugSymbols=false", "-o", stage / "tray", "--nologo"]
     if numeric(version):
         args.append(f"-p:Version={version}")
-    run(*args)
-    if not (stage / "tray" / TRAY_EXE).is_file():
+    env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+    run(*args, env=env)
+    tray = stage / "tray"
+    if not (tray / TRAY_EXE).is_file():
         raise BuildError(f"The tray publish wrote no {TRAY_EXE}. Its project needs "
                          "<AssemblyName>dos-win-mcp-tray</AssemblyName>.")
+    # Only the tray's own assemblies and Microsoft's runtime: no third-party package ships.
+    deps = json.loads((tray / "dos-win-mcp-tray.deps.json").read_text(encoding="utf-8"))
+    packages = [name for name, item in deps.get("libraries", {}).items()
+                if item.get("type") == "package" and not name.lower().startswith("runtimepack.")]
+    if packages:
+        raise BuildError("Third-party packages in the tray publish: " + ", ".join(packages))
+    files = [p for p in tray.rglob("*") if p.is_file()]
+    print(f"Tray app: {len(files)} files, {sum(p.stat().st_size for p in files) / 2**20:.1f} MiB")
 
 
 def find_icon() -> Path | None:

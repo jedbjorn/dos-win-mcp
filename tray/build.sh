@@ -34,7 +34,7 @@ echo "==> tests"
 echo "==> dotnet publish DosWinMcp.Tray -c $KIND (version $VERSION, win-x64, self-contained)"
 rm -rf "$OUT"
 "$DOTNET" publish "$HERE/src/DosWinMcp.Tray/DosWinMcp.Tray.csproj" -c "$KIND" \
-  -r win-x64 --self-contained true -p:Version="$VERSION" \
+  -r win-x64 --self-contained true -p:Version="$VERSION" -p:DebugType=none -p:DebugSymbols=false \
   -o "$OUT" -v minimal
 
 for f in dos-win-mcp-tray.exe dos-win-mcp-tray.dll DosWinMcp.Tray.Core.dll dos-win-mcp-tray.runtimeconfig.json \

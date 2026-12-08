@@ -85,7 +85,7 @@ jobs:
         if: inputs.sign
         run: |
           $files = @(Get-ChildItem -LiteralPath "$env:STAGE\tray" -File |
-            Where-Object { $_.Name -eq 'dos-win-mcp-tray.exe' -or $_.Name -like 'DosWinMcp*.dll' } |
+            Where-Object { $_.Name -in @('dos-win-mcp-tray.exe', 'dos-win-mcp-tray.dll') -or $_.Name -like 'DosWinMcp*.dll' } |
             ForEach-Object FullName)
           if (!$files) { throw 'No first-party tray files to sign.' }
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "files=$($files -join ',')"
