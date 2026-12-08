@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from dos_win_mcp import __version__, cli, control, server, service
+from dos_win_mcp import __version__, cli, server, service
 
 SRC = str(Path(__file__).parents[1] / "src")
 
