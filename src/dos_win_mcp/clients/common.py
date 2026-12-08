@@ -61,9 +61,49 @@ def python_command() -> str:
     return str(python)
 
 
+DEFAULT_PORT = 8765
+_port: int | None = None
+
+
+def set_port(port: int | None) -> None:
+    """The service port the registered relay must reach (the CLI's ``--port``); None for the default."""
+    global _port
+    _port = port
+
+
+def service_port() -> int:
+    if _port is not None:
+        return _port
+    from ..paths import default_port
+
+    return default_port()
+
+
+def _port_args(port: int) -> list[str]:
+    return [] if port == DEFAULT_PORT else ["--port", str(port)]
+
+
+def _tail_port(tail: list[str]) -> tuple[int, list[str]]:
+    """The ``--port`` in the arguments after ``attach`` (8765 without one), and the other arguments."""
+    port, rest, index = DEFAULT_PORT, [], 0
+    while index < len(tail):
+        arg = tail[index]
+        if arg == "--port" and index + 1 < len(tail):
+            port = int(tail[index + 1]) if tail[index + 1].isdigit() else port
+            index += 2
+            continue
+        if arg.startswith("--port="):
+            value = arg.split("=", 1)[1]
+            port = int(value) if value.isdigit() else port
+        else:
+            rest.append(arg)
+        index += 1
+    return port, rest
+
+
 def bridge_entry() -> dict[str, Any]:
-    """The server a client starts: this install's Python running the ``attach`` relay."""
-    return {"command": python_command(), "args": list(ATTACH_ARGS)}
+    """The server a client starts: this install's Python running the ``attach`` relay on the service's port."""
+    return {"command": python_command(), "args": [*ATTACH_ARGS, *_port_args(service_port())]}
 
 
 def _stem(command: str) -> str:
@@ -100,29 +140,32 @@ def is_ours(entry: Any) -> bool:
 
 
 def is_current(entry: Any) -> bool:
-    """This install's entry, switched on (extra relay arguments such as ``--port`` allowed)."""
+    """This install's entry, switched on, relaying to the service's port."""
     if not isinstance(entry, dict):
         return False
-    wanted = bridge_entry()
     args = entry.get("args")
+    tail = attach_tail(entry)
     return (
         entry.get("enabled") is not False
-        and entry.get("command") == wanted["command"]
+        and entry.get("command") == python_command()
         and isinstance(args, list)
-        and args[: len(wanted["args"])] == wanted["args"]
+        and args[: len(ATTACH_ARGS)] == ATTACH_ARGS
+        and tail is not None
+        and _tail_port(tail)[0] == service_port()
     )
 
 
 def upgraded_entry(entry: Any) -> dict[str, Any]:
     """This install's entry in place of an earlier one of ours.
 
-    Keeps the relay arguments after ``attach`` (``--port``) and every other key the user
+    Keeps the relay arguments after ``attach`` except ``--port``, which becomes the service's
+    port, and every other key the user
     or the client added (env, timeouts, tool approvals); drops ``enabled = false``,
     because Connect is the user asking for the server to be on.
     """
     kept = {k: v for k, v in entry.items() if not (k == "enabled" and v is False)}
     wanted = bridge_entry()
-    wanted["args"] = [*wanted["args"], *(attach_tail(entry) or [])]
+    wanted["args"] = [*wanted["args"], *_tail_port(attach_tail(entry) or [])[1]]
     return {**kept, **wanted}
 
 

@@ -188,7 +188,8 @@ def _codex(action: str) -> dict[str, Any]:
         for plugin in codex_plugins(config):
             content = config.set_plugin_enabled(plugin, wanted)
         if content is not None:
-            client_config.write(path, config.original, content, backup=False)
+            # As every other change to a client's settings: keep the previous file (Disconnect removes it).
+            client_config.write(path, config.original, content, backup=True)
     steps = [CHATGPT_QUIT, "Check Settings > Computer use: the \"Any App\" switch should be "
              + ("on." if wanted else "off.")]
     return _result(True, action, steps=steps,

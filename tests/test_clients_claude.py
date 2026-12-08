@@ -13,7 +13,7 @@ from typing import Any
 from clients_profile import FAKE_CLI, Profile, profile, read_json  # noqa: F401 - fixture
 
 from dos_win_mcp import clients
-from dos_win_mcp.clients import client_config
+from dos_win_mcp.clients import client_config, common
 from dos_win_mcp.clients.common import ATTACH_ARGS, bridge_entry
 from dos_win_mcp.clients.locations import DESKTOP_CONFIG
 from dos_win_mcp.clients.presence import from_service
@@ -138,7 +138,7 @@ def test_an_entry_that_is_not_ours_is_never_overwritten(profile: Profile) -> Non
     assert (store / DESKTOP_CONFIG).read_bytes() == before
 
 
-def test_an_earlier_install_is_updated_and_keeps_its_port(profile: Profile) -> None:
+def test_an_earlier_install_is_updated_to_this_services_port(profile: Profile) -> None:
     store = profile.store_folder()
     legacy = {
         "command": "C:\\Users\\a\\AppData\\Local\\dos-win-mcp\\venv\\Scripts\\dos-win-mcp.exe",
@@ -149,13 +149,29 @@ def test_an_earlier_install_is_updated_and_keeps_its_port(profile: Profile) -> N
 
     status = row("claude-desktop")
     assert not status["registered"] and "earlier" in status["detail"]
+    common.set_port(9000)  # dos-win-mcp clients connect --port 9000, or setup's /PORT=9000
     assert clients.connect("claude-desktop")["ok"]
     entry = read_json(store / DESKTOP_CONFIG)["mcpServers"]["dos-win-mcp"]
     assert entry == {"command": bridge_entry()["command"], "args": [*ATTACH_ARGS, "--port", "9000"],
                      "env": {"X": "1"}}
     assert row("claude-desktop")["registered"]
+    common.set_port(None)  # The service is back on 8765: the entry no longer reaches it.
+    assert not row("claude-desktop")["registered"]
+    assert clients.connect("claude-desktop")["ok"]
+    entry = read_json(store / DESKTOP_CONFIG)["mcpServers"]["dos-win-mcp"]
+    assert entry["args"] == ATTACH_ARGS and row("claude-desktop")["registered"]
     assert clients.disconnect("claude-desktop")["ok"]
     assert read_json(store / DESKTOP_CONFIG) == DESKTOP
+
+
+def test_the_cli_port_reaches_the_registered_entry(profile: Profile) -> None:
+    from dos_win_mcp.clients import cli as clients_cli
+
+    store = profile.store_folder()
+    write_config(store, DESKTOP)
+    assert clients_cli.main(["connect", "claude-desktop", "--port", "18765", "--json"]) == 0
+    entry = read_json(store / DESKTOP_CONFIG)["mcpServers"]["dos-win-mcp"]
+    assert entry["args"] == [*ATTACH_ARGS, "--port", "18765"]
 
 
 def test_claude_code_through_its_cli(profile: Profile) -> None:
@@ -246,3 +262,19 @@ def test_presence_from_the_running_service(profile: Profile) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_claude_through_cmd_is_not_given_a_path_cmd_would_change(profile: Profile, monkeypatch) -> None:
+    """An npm install's claude.cmd runs through cmd.exe, which splits on & and expands %."""
+    from dos_win_mcp.clients import claude, locations
+
+    monkeypatch.setattr(locations, "claude_cli", lambda: "C:\\npm\\claude.cmd")
+    monkeypatch.setattr(common, "python_command", lambda: "C:\\Users\\R&D %USERNAME%\\python\\pythonw.exe")
+
+    def never(*args, **kwargs):
+        raise AssertionError("cmd.exe must not be given these arguments")
+
+    monkeypatch.setattr(claude.subprocess, "run", never)
+    result = clients.connect("claude-code")
+    assert not result["ok"] and result["error"] == "command_failed"
+    assert "cmd.exe" in result["message"] and result["client"]["manual_snippet"]

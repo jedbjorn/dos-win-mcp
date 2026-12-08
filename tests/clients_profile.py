@@ -82,6 +82,9 @@ def profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Profile:
         folder = tmp_path / key.lower()
         folder.mkdir()
         monkeypatch.setenv(key, str(folder))
+    from dos_win_mcp.clients import common
+
+    monkeypatch.setattr(common, "_port", None)  # The CLI's --port; each test starts on the default.
     return Profile(tmp_path, monkeypatch)
 
 

@@ -90,7 +90,9 @@ def test_codex_plugins_are_switched_and_the_rest_kept(profile: Profile) -> None:
     assert use("chatgpt-desktop", "status")["state"] == "off"
     assert use("codex-cli", "status")["state"] == "off"  # the same settings file
     assert use("chatgpt-desktop", "off")["ok"]
-    assert not list(config.parent.glob("*.bak"))
+    # The guarded writer kept the file as it was before the change, as for every other write.
+    assert [p.name for p in config.parent.glob("*.bak")] == ["config.toml.dos-win-mcp.bak"]
+    assert (config.parent / "config.toml.dos-win-mcp.bak").read_bytes() == CODEX
 
     assert use("chatgpt-desktop", "on")["state"] == "on"
     assert config.read_bytes() == CODEX

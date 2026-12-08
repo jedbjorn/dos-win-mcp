@@ -27,6 +27,8 @@ def one_json(out):
 class FakeService:
     calls = []
 
+    sid, user = "S-1-5-21-1-2-3-1001", "PC\\Public"
+
     def __init__(self, port):
         self.port = port
 
@@ -104,6 +106,50 @@ def test_unforeseen_faults_still_print_one_json_object(capsys, monkeypatch):
     monkeypatch.setattr(service, "Service", Broken)
     code, out = run(capsys, "service", "status", "--json")
     assert code == 1 and one_json(out) == {"ok": False, "error": "internal", "message": "OSError: boom"}
+
+
+@pytest.mark.parametrize("argv", [["connect", "--json"], ["computer-use", "claude-desktop", "maybe", "--json"],
+                                  ["nothing", "--json"]])
+def test_clients_usage_errors_print_the_error_object(capsys, argv):
+    from dos_win_mcp.clients import cli as clients_cli
+
+    with pytest.raises(SystemExit) as exit_:
+        clients_cli.main(argv)
+    assert exit_.value.code == 1
+    reply = one_json(capsys.readouterr().out)
+    assert reply["ok"] is False and reply["error"] == "usage" and reply["message"]
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_names_outside_the_code_page_neither_crash_nor_garble_the_output(monkeypatch, as_json):
+    """With -I, a pipe gets the ANSI code page (cp1252 here), which has é but not Ł."""
+    import io
+
+    log = "C:\\Users\\José Łukasz\\AppData\\Local\\dos-win-mcp\\desktop-8765.log"
+
+    class Named(FakeService):
+        def status(self):
+            return {**super().status(), "log": log}
+
+    monkeypatch.setattr(service, "Service", Named)
+    raw = io.BytesIO()
+    pipe = io.TextIOWrapper(raw, encoding="cp1252", errors="strict", newline="\n")
+    monkeypatch.setattr(sys, "stdout", pipe)
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["service", "status"] + (["--json"] if as_json else []))
+    pipe.flush()
+    assert exit_.value.code == 0
+    text = raw.getvalue().decode("cp1252")
+    if as_json:
+        assert text.isascii() and one_json(text)["log"] == log
+    else:
+        assert "Jos\xe9" in text and "\\u0141ukasz" in text
+
+
+def test_an_elevated_step_for_another_account_changes_nothing(capsys, fake_service):
+    code, out = run(capsys, "service", "restart", "--json", "--expect-sid", "S-1-5-21-9-9-9-500")
+    assert code == 1 and one_json(out)["error"] == "wrong_user" and fake_service.calls == []
+    assert run(capsys, "service", "restart", "--json", "--expect-sid", "s-1-5-21-1-2-3-1001")[0] == 0
 
 
 def test_service_remove_reaches_the_service(capsys, fake_service):

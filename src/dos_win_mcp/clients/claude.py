@@ -209,10 +209,28 @@ def code_status() -> dict[str, Any]:
     return {"registered": registered, "detail": detail}
 
 
+# Characters cmd.exe splits on or expands, even inside quotes for % and !.
+_CMD_UNSAFE = frozenset('%!"&|<>^\r\n')
+
+
+def _through_cmd(program: str) -> bool:
+    """An npm install's claude is claude.cmd, which Windows runs through cmd.exe."""
+    return program.lower().endswith((".cmd", ".bat"))
+
+
 def _claude(*args: str) -> None:
     program = locations.claude_cli()
     if not program:
         raise ClientError("Claude Code was not found on PATH.", NOT_INSTALLED, True)
+    if _through_cmd(program) and any(_CMD_UNSAFE & set(arg) for arg in args):
+        # cmd.exe would split or expand such an argument (a profile path with & or %, an env value),
+        # so the command could do something else than asked. Show the settings to add instead.
+        raise ClientError(
+            "Claude Code runs through cmd.exe here, and the settings contain characters it would change. "
+            "Add the settings shown with claude mcp add yourself.",
+            COMMAND_FAILED,
+            True,
+        )
     try:
         result = subprocess.run(  # noqa: S603 - executable on the user's PATH, fixed arguments.
             [program, "mcp", *args],

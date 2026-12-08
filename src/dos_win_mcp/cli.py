@@ -39,6 +39,8 @@ def build_parser():
                         help=f"Guest loopback port (default {port})")
     output = argparse.ArgumentParser(add_help=False)
     output.add_argument("--json", action="store_true", help="Print one JSON object and nothing else")
+    # For setup's elevated step: refuse to act if the elevated account is not the one installing.
+    output.add_argument("--expect-sid", help=argparse.SUPPRESS)
 
     parser = _Parser(prog="dos-win-mcp", description="Drive the signed-in Windows desktop over MCP.")
     parser.add_argument("--version", action="version", version=f"dos-win-mcp {__version__}")
@@ -60,6 +62,11 @@ def build_parser():
                                    help="Start the service when you sign in, or not")
     autostart.add_argument("setting", choices=["on", "off", "status"])
 
+    legacy = commands.add_parser("legacy", help="Retire a 0.2.0 pip install's venv (used by setup)")
+    legacy.add_argument("action", choices=["status", "forward", "restore"])
+    legacy.add_argument("--venv", help="The 0.2.0 venv (default: venv in the state folder)")
+    legacy.add_argument("--json", action="store_true", help="Print one JSON object and nothing else")
+
     # Everything after `clients` goes to the clients package's own command line.
     clients = commands.add_parser("clients", add_help=False, prefix_chars="\0",
                                   help="Connect agent apps: list, connect, disconnect, computer-use, uninstall")
@@ -69,7 +76,9 @@ def build_parser():
 
 def _emit(result, as_json):
     if as_json:
-        sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
+        # ASCII only: callers run Python with -I, so a pipe gets the ANSI code page, which cannot carry
+        # every user or path name. JSON escapes the rest, and every reader decodes the escapes.
+        sys.stdout.write(json.dumps(result, ensure_ascii=True) + "\n")
         sys.stdout.flush()
         return
     if not result.get("ok", False) and "message" in result:
@@ -86,9 +95,13 @@ def _emit(result, as_json):
 # service
 
 def _service_command(options):
-    from .service import Service
+    from .service import Service, ServiceError
 
     service = Service.for_windows(options.port)
+    expected = getattr(options, "expect_sid", None)
+    if expected and expected.upper() != service.sid.upper():
+        raise ServiceError("wrong_user", f"This command runs as {service.user}, not as the account that "
+                                         "installed dos-win-mcp, so it changed nothing.")
     if options.action == "status":
         return service.status()
     if options.action == "start":
@@ -115,7 +128,17 @@ def _clients(rest, port, port_given):
     raise SystemExit(clients_cli.main(rest))
 
 
+def _safe_streams():
+    """Never fail on a character the console's code page lacks; print an escape instead."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):  # pythonw has no streams; a test may have replaced them
+            pass
+
+
 def main(argv=None):
+    _safe_streams()
     argv = sys.argv[1:] if argv is None else list(argv)
     _Parser.json_errors = "--json" in argv
     options = build_parser().parse_args(argv)
@@ -138,7 +161,12 @@ def main(argv=None):
 
     as_json = getattr(options, "json", False)
     try:
-        result = _service_command(options)
+        if options.command == "legacy":
+            from . import legacy
+
+            result = getattr(legacy, options.action)(options.venv)
+        else:
+            result = _service_command(options)
     except ServiceError as exc:
         result = exc.result()
     except KeyboardInterrupt:

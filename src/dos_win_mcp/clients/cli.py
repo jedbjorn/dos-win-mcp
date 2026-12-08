@@ -15,12 +15,24 @@ from typing import Any
 from . import CLIENT_IDS, computer_use, connect, disconnect, list_clients, uninstall
 from .presence import from_service
 from ..paths import default_port
+from .common import set_port
+
+
+class _Parser(argparse.ArgumentParser):
+    """With --json, a usage error is the contract's error object on stdout, exit code 1."""
+
+    json_errors = False
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        if _Parser.json_errors:
+            print(json.dumps({"ok": False, "error": "usage", "message": message}))
+            raise SystemExit(1)
+        super().error(message)
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dos-win-mcp clients",
-                                     description="Connect dos-win-mcp to agent apps.")
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = _Parser(prog="dos-win-mcp clients", description="Connect dos-win-mcp to agent apps.")
+    commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
 
     def command(name: str, text: str) -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=text)
@@ -58,7 +70,13 @@ def _text(result: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from ..cli import _safe_streams
+
+    _safe_streams()
+    argv = sys.argv[1:] if argv is None else list(argv)
+    _Parser.json_errors = "--json" in argv
     options = _parser().parse_args(argv)
+    set_port(options.port)
 
     def presence() -> dict[str, float]:
         return from_service(options.port)
