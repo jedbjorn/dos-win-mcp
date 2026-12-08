@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
-from pathlib import Path
+from contextlib import contextmanager
 
 from . import __version__, control
 from .paths import install_mode, log_path, state_dir
@@ -304,8 +304,47 @@ def windows_identity():
     return sid, win32api.GetUserNameEx(win32con.NameSamCompatible)
 
 
+def listening_pid(port):
+    """The process listening on an IPv4 TCP `port` of this machine, or None.
+
+    Windows answers a connection to a closed loopback port only after about two seconds of retries, so the
+    listener table is read instead.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class Row(ctypes.Structure):
+        _fields_ = [(name, wintypes.DWORD) for name in
+                    ("state", "local_addr", "local_port", "remote_addr", "remote_port", "pid")]
+
+    iphlpapi = ctypes.WinDLL("iphlpapi")
+    size = wintypes.DWORD(0)
+    for _ in range(4):
+        buffer = ctypes.create_string_buffer(size.value or 1)
+        # AF_INET, TCP_TABLE_OWNER_PID_LISTENER
+        code = iphlpapi.GetExtendedTcpTable(buffer, ctypes.byref(size), False, socket.AF_INET, 3, 0)
+        if code == 0:
+            break
+        if code != 122:  # ERROR_INSUFFICIENT_BUFFER
+            raise OSError(code, "GetExtendedTcpTable failed")
+    else:
+        raise OSError(122, "GetExtendedTcpTable kept growing")
+    count = wintypes.DWORD.from_buffer(buffer).value
+    rows = (Row * count).from_buffer(buffer, ctypes.sizeof(wintypes.DWORD))
+    for row in rows:
+        if socket.ntohs(row.local_port & 0xFFFF) == port:
+            return row.pid
+    return None
+
+
 def probe(port, timeout=2.0):
     """The serverInfo of whatever answers MCP on the port, {} for something else, None when nothing listens."""
+    if sys.platform == "win32":
+        try:
+            if listening_pid(port) is None:
+                return None
+        except OSError:
+            pass  # Fall back to asking the port.
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-11-25", "capabilities": {},
         "clientInfo": {"name": "dos-win-mcp-cli", "version": __version__}}}).encode()
@@ -337,12 +376,51 @@ def _elevated():
     return control._elevated()
 
 
+@contextmanager
+def start_lock(port, timeout=60.0):
+    """One starter at a time per port, across processes.
+
+    Claude Desktop starts every stdio server twice, so two `attach` relays can find the service down at the
+    same moment. The second waits here, then finds the task running and only waits for the service.
+    """
+    path = state_dir() / f"start-{port}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as handle:
+        if sys.platform == "win32":
+            import msvcrt
+
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise ServiceError("busy", "Another dos-win-mcp command is starting the service.") from exc
+                    time.sleep(0.1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 class Service:
     """Lifecycle of the desktop service on one port. Dependencies are injectable for tests."""
 
     def __init__(self, port, *, scheduler, identity, executable=sys.executable, elevated=None, probe=probe,
-                 control_request=control.request, sleep=time.sleep, clock=time.monotonic):
+                 control_request=control.request, sleep=time.sleep, clock=time.monotonic, lock=start_lock):
         self.port = port
+        self.lock = lock
         self.scheduler = scheduler
         self.sid, self.user = identity
         self.executable = executable
@@ -407,6 +485,11 @@ class Service:
                 live = self.control_request(self.port, "status")
             except control.Unavailable:
                 result["detail"] = "The running service has no control interface; it is older than 0.3.0."
+                if sys.platform == "win32":
+                    try:
+                        result["pid"] = listening_pid(self.port)
+                    except OSError:
+                        pass
             else:
                 result.update(pid=live.get("pid"), version=live.get("version") or result["version"],
                               elevated=live.get("elevated"), paused=live.get("paused"))
@@ -420,16 +503,20 @@ class Service:
         info = self._running()
         if info:
             return self.status()
-        if info is False:
-            raise ServiceError("port_in_use", f"Another program answers on port {self.port}.")
-        task = self._task()
         note = None
-        if task is None or task["state"] not in ("running", "queued"):
-            if self._prepare(task) == "stale":
-                note = (f"The task runs {task['command']}, not this installation, and was registered with "
-                        "administrator rights; run 'dos-win-mcp service start' once from an elevated prompt "
-                        "to point it here.")
-            self.scheduler.run(self.name)
+        with self.lock(self.port):
+            info = self._running()  # Another starter may have finished while this one waited.
+            if info:
+                return self.status()
+            if info is False:
+                raise ServiceError("port_in_use", f"Another program answers on port {self.port}.")
+            task = self._task()
+            if task is None or task["state"] not in ("running", "queued"):
+                if self._prepare(task) == "stale":
+                    note = (f"The task runs {task['command']}, not this installation, and was registered with "
+                            "administrator rights; run 'dos-win-mcp service start' once from an elevated prompt "
+                            "to point it here.")
+                self.scheduler.run(self.name)
         self._wait_until_ready(timeout)
         result = self.status()
         if note:

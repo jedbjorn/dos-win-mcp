@@ -106,6 +106,20 @@ def test_sessions_name_apps_seen_in_the_last_five_minutes_but_not_our_own_probes
     assert [entry["client"] for entry in ctl.sessions()] == ["codex-mcp-client"]
 
 
+def test_a_heartbeat_keeps_an_idle_app_connected_by_connected_at(state):
+    # The clients package takes the later of connected_at and last_call_at as "last seen".
+    clock = Clock()
+    ctl = Control(PORT, clock=clock)
+    ctl.seen("claude-ai", "1.0")
+    first = clock.now
+    clock.now += 280
+    ctl.seen("claude-ai", "1.0")  # attach's ping
+    clock.now += 280
+    (entry,) = ctl.sessions()
+    assert entry["connected_at"] == first + 280 and entry["last_call_at"] is None
+    assert clock.now - max(entry["connected_at"], entry["last_call_at"] or 0) < control.PRESENCE_SECONDS
+
+
 # HTTP
 
 def test_status_has_the_contract_fields(state):
@@ -189,8 +203,9 @@ def test_the_token_file_is_written_for_the_port_and_removed_only_by_its_owner(st
     assert not path.exists()
 
 
-def test_presence_is_empty_without_a_service(state):
-    assert control.presence(1) == {}
+def test_the_control_client_reports_a_service_that_is_not_running(state):
+    with pytest.raises(control.Unavailable):
+        control.request(1, "status")
 
 
 # The tools under control

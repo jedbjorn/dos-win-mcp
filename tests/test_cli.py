@@ -132,65 +132,47 @@ def test_python_dash_m_runs_the_command():
     assert result.stdout.strip() == f"dos-win-mcp {__version__}"
 
 
-# clients
+# clients: handed to the clients package's own command line
 
 @pytest.fixture
-def fake_clients(monkeypatch):
-    module = types.ModuleType("dos_win_mcp.clients")
+def clients_cli(monkeypatch):
+    package = types.ModuleType("dos_win_mcp.clients")
+    package.__path__ = []
+    module = types.ModuleType("dos_win_mcp.clients.cli")
     module.calls = []
 
-    def list_clients(*, presence):
-        seen = presence()
-        module.calls.append(("list", seen))
-        return {"ok": True, "clients": [{"id": "claude-desktop", "name": "Claude Desktop", "installed": True,
-                                         "registered": True, "connected": "claude-ai" in seen}]}
+    def main(argv):
+        module.calls.append(list(argv))
+        print(json.dumps({"ok": argv[0] != "fail"}))
+        return 0 if argv[0] != "fail" else 1
 
-    def connect(client_id, presence=None):
-        module.calls.append(("connect", client_id, presence is not None))
-        return {"ok": client_id != "bad", "client": {"id": client_id}, "message": "Done.", "restart_needed": True}
-
-    def disconnect(client_id):  # Takes no presence: the wrapper must not pass one.
-        module.calls.append(("disconnect", client_id))
-        return {"ok": True, "client": {"id": client_id}, "message": "Removed."}
-
-    def computer_use(client_id, action):
-        module.calls.append(("computer_use", client_id, action))
-        return {"ok": True, "state": "off", "needs_admin": False, "manual_steps": []}
-
-    module.list_clients, module.connect, module.disconnect, module.computer_use = (
-        list_clients, connect, disconnect, computer_use)
-    monkeypatch.setitem(sys.modules, "dos_win_mcp.clients", module)
+    module.main = main
+    monkeypatch.setitem(sys.modules, "dos_win_mcp.clients", package)
+    monkeypatch.setitem(sys.modules, "dos_win_mcp.clients.cli", module)
     return module
 
 
-def test_clients_list_gets_presence_from_the_service(capsys, fake_clients, monkeypatch):
-    monkeypatch.setattr(control, "presence", lambda port: {"claude-ai": 1.0})
-    code, out = run(capsys, "clients", "list", "--json")
-    assert code == 0 and one_json(out)["clients"][0]["connected"] is True
-    assert fake_clients.calls == [("list", {"claude-ai": 1.0})]
+@pytest.mark.parametrize("argv, passed", [
+    (["clients", "list", "--json"], ["list", "--json"]),
+    (["clients", "connect", "claude-desktop", "--json", "--port", "9000"],
+     ["connect", "claude-desktop", "--json", "--port", "9000"]),
+    (["clients", "computer-use", "chatgpt-desktop", "off", "--json"], ["computer-use", "chatgpt-desktop", "off", "--json"]),
+    (["clients", "uninstall", "--json"], ["uninstall", "--json"]),
+    (["clients", "--help"], ["--help"]),
+    (["--port", "9001", "clients", "list"], ["list", "--port", "9001"]),
+])
+def test_clients_arguments_pass_through_unchanged(capsys, clients_cli, argv, passed):
+    code, out = run(capsys, *argv)
+    assert code == 0 and clients_cli.calls == [passed] and one_json(out) == {"ok": True}
 
 
-def test_clients_presence_is_empty_when_the_service_is_not_running(capsys, fake_clients, tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    code, out = run(capsys, "clients", "list", "--json", "--port", "1")
-    assert code == 0 and fake_clients.calls == [("list", {})]
-
-
-def test_clients_connect_disconnect_and_computer_use(capsys, fake_clients):
-    assert one_json(run(capsys, "clients", "connect", "claude-desktop", "--json")[1])["restart_needed"] is True
-    assert run(capsys, "clients", "disconnect", "codex-cli", "--json")[0] == 0
-    assert one_json(run(capsys, "clients", "computer-use", "claude-desktop", "off", "--json")[1])["state"] == "off"
-    assert fake_clients.calls == [("connect", "claude-desktop", True), ("disconnect", "codex-cli"),
-                                  ("computer_use", "claude-desktop", "off")]
-
-
-def test_a_client_failure_exits_1_with_an_error_code(capsys, fake_clients):
-    code, out = run(capsys, "clients", "connect", "bad", "--json")
-    result = one_json(out)
-    assert code == 1 and result["ok"] is False and result["error"] == "client_failed" and result["message"] == "Done."
+def test_clients_exit_code_is_the_packages(capsys, clients_cli):
+    assert run(capsys, "clients", "fail", "--json")[0] == 1
 
 
 def test_clients_without_the_package(capsys, monkeypatch):
     monkeypatch.setitem(sys.modules, "dos_win_mcp.clients", None)  # makes the import fail
     code, out = run(capsys, "clients", "list", "--json")
     assert code == 1 and one_json(out)["error"] == "clients_unavailable"
+
+

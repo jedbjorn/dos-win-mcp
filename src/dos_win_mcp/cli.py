@@ -1,17 +1,17 @@
 """The `dos-win-mcp` command: serve, attach, service and clients.
 
-With --json, a service or clients command prints exactly one JSON object on standard output, and exits
-with 0 when it reports "ok": true and 1 otherwise.
+With --json, a service command prints exactly one JSON object on standard output, and exits with 0 when it
+reports "ok": true and 1 otherwise. `clients` is handed to `dos_win_mcp.clients.cli`, which follows the
+same rule.
 """
 from __future__ import annotations
 
 import argparse
 import importlib
-import inspect
 import json
 import sys
 
-from . import __version__, control
+from . import __version__
 from .paths import DEFAULT_PORT
 
 
@@ -58,16 +58,10 @@ def build_parser():
                                    help="Start the service when you sign in, or not")
     autostart.add_argument("setting", choices=["on", "off", "status"])
 
-    clients = commands.add_parser("clients", help="Connect agent apps to dos-win-mcp").add_subparsers(
-        dest="action", required=True, parser_class=_Parser, metavar="action")
-    clients.add_parser("list", parents=[common, output], help="List the agent apps and their state")
-    for name, text in (("connect", "Register dos-win-mcp with an app"),
-                       ("disconnect", "Remove dos-win-mcp from an app")):
-        clients.add_parser(name, parents=[common, output], help=text).add_argument("client_id")
-    computer = clients.add_parser("computer-use", parents=[common, output],
-                                  help="Show or change an app's own computer use")
-    computer.add_argument("client_id")
-    computer.add_argument("setting", choices=["off", "on", "status"])
+    # Everything after `clients` goes to the clients package's own command line.
+    clients = commands.add_parser("clients", add_help=False, prefix_chars="\0",
+                                  help="Connect agent apps: list, connect, disconnect, computer-use, uninstall")
+    clients.add_argument("rest", nargs=argparse.REMAINDER)
     return parser
 
 
@@ -81,12 +75,6 @@ def _emit(result, as_json):
         return
     for key, value in result.items():
         if key == "ok":
-            continue
-        if key == "clients" and isinstance(value, list):
-            for client in value:
-                state = ("connected" if client.get("connected") else "registered" if client.get("registered")
-                         else "installed" if client.get("installed") else "not installed")
-                print(f"{client.get('id', '?'):<16} {state:<14} {client.get('name', '')}")
             continue
         if isinstance(value, (dict, list)):
             value = json.dumps(value, ensure_ascii=False)
@@ -110,56 +98,26 @@ def _service_command(options):
     return service.autostart(options.setting)
 
 
-# clients
-
-def _call_clients(function_name, *args, port=DEFAULT_PORT):
-    """Call the clients package, giving it the service's presence record if it asks for one."""
-    from .service import ServiceError
-
+def _clients(rest, port, port_given):
+    """Hand `dos-win-mcp clients ...` to the clients package's own command line, which reads presence itself."""
+    if port_given and "--port" not in rest:
+        rest = rest + ["--port", str(port)]
     try:
-        module = importlib.import_module("dos_win_mcp.clients")
+        clients_cli = importlib.import_module("dos_win_mcp.clients.cli")
     except ImportError as exc:
-        raise ServiceError("clients_unavailable", f"The clients package is not installed ({exc}).") from exc
-    function = getattr(module, function_name, None)
-    if function is None:
-        raise ServiceError("clients_unavailable", f"The clients package has no {function_name}().")
-
-    def presence():
-        return control.presence(port)
-
-    try:
-        accepts = "presence" in inspect.signature(function).parameters
-    except (TypeError, ValueError):
-        accepts = False
-    if accepts:
-        return function(*args, presence=presence)
-    if hasattr(module, "set_presence"):
-        module.set_presence(presence)
-    return function(*args)
-
-
-def _clients_command(options):
-    if options.action == "list":
-        result = _call_clients("list_clients", port=options.port)
-    elif options.action == "connect":
-        result = _call_clients("connect", options.client_id, port=options.port)
-    elif options.action == "disconnect":
-        result = _call_clients("disconnect", options.client_id, port=options.port)
-    else:
-        result = _call_clients("computer_use", options.client_id, options.setting, port=options.port)
-    if not isinstance(result, dict):
-        return {"ok": False, "error": "internal", "message": "The clients package returned no result."}
-    if not result.get("ok", False):
-        result = dict(result)
-        result.setdefault("error", "client_failed")
-        result.setdefault("message", "The change was not made.")
-    return result
+        _emit({"ok": False, "error": "clients_unavailable",
+               "message": f"The clients package is not installed ({exc})."}, "--json" in rest)
+        raise SystemExit(1) from exc
+    raise SystemExit(clients_cli.main(rest))
 
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     _Parser.json_errors = "--json" in argv
     options = build_parser().parse_args(argv)
+
+    if options.command == "clients":
+        _clients(options.rest, options.port, "--port" in argv[:argv.index("clients")])
 
     if options.command == "serve":
         from .server import serve
@@ -176,7 +134,7 @@ def main(argv=None):
 
     as_json = getattr(options, "json", False)
     try:
-        result = _service_command(options) if options.command == "service" else _clients_command(options)
+        result = _service_command(options)
     except ServiceError as exc:
         result = exc.result()
     except KeyboardInterrupt:

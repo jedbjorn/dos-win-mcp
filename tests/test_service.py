@@ -292,6 +292,45 @@ def test_start_reports_a_timeout_and_a_task_that_exited():
     assert exited.value.code == "start_failed"
 
 
+def test_two_starts_at_once_register_and_run_the_task_once():
+    # Claude Desktop launches two attach relays together; both may find the service down.
+    import threading
+    import time as real_time
+
+    desktop = Desktop()
+    lock = threading.Lock()
+
+    class Slow(Scheduler):
+        def register(self, name, xml):
+            real_time.sleep(0.2)  # long enough for the other starter to arrive
+            super().register(name, xml)
+
+        def run(self, name):
+            super().run(name)
+            threading.Timer(0.3, lambda: setattr(desktop, "info", {"name": "dos-win-mcp"})).start()
+
+    scheduler = Slow()
+    results, errors = [], []
+
+    def start():
+        svc = Service(8765, scheduler=scheduler, identity=(SID, USER), executable=VENV + "\\python.exe",
+                      elevated=False, probe=desktop.probe, control_request=desktop.control,
+                      sleep=real_time.sleep)
+        try:
+            results.append(svc.start(timeout=10)["state"])
+        except ServiceError as exc:
+            with lock:
+                errors.append(exc.result())
+
+    threads = [threading.Thread(target=start) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(15)
+    assert errors == [] and results == ["running", "running"]
+    assert len(scheduler.registered) == 1 and scheduler.runs == 1
+
+
 def test_start_refuses_a_port_held_by_another_program():
     with pytest.raises(ServiceError) as error:
         make(Scheduler(), Desktop({})).start()

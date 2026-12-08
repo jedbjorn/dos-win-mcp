@@ -148,14 +148,18 @@ class Control:
     # Clients
 
     def seen(self, name, version=None, *, call=False):
-        """Record that a client made a handshake, a call or a heartbeat."""
+        """Record that a client made a handshake or a heartbeat (`connected_at`), or a tool call (`last_call_at`).
+
+        `attach` repeats its app's introduction once a minute, so `connected_at` stays recent while the app
+        is open even when it makes no calls.
+        """
         if not name or name in INTERNAL_CLIENTS:
             return
         name, version = str(name)[:120], str(version or "")[:60]
         now = self.clock()
         with self._lock:
             entry = self._clients.get(name)
-            if entry is None or now - entry["last_seen"] > PRESENCE_SECONDS:
+            if entry is None:
                 entry = self._clients[name] = {"client": name, "client_version": version, "connected_at": now,
                                                "last_call_at": None, "last_seen": now}
             entry["last_seen"] = now
@@ -163,6 +167,8 @@ class Control:
                 entry["client_version"] = version
             if call:
                 entry["last_call_at"] = now
+            else:
+                entry["connected_at"] = now
             if len(self._clients) > 64:
                 oldest = min(self._clients.values(), key=lambda item: item["last_seen"])
                 del self._clients[oldest["client"]]
@@ -293,13 +299,3 @@ def request(port, name, method="GET", *, query="", timeout=3.0):
         raise Unavailable(f"The control interface answered {exc.code}") from exc
     except (OSError, ValueError) as exc:
         raise Unavailable(str(exc)) from exc
-
-
-def presence(port):
-    """Client name → last seen (Unix time) from the running service, or {} when it is not running."""
-    try:
-        status = request(port, "status", timeout=2.0)
-    except Unavailable:
-        return {}
-    return {entry["client"]: entry["last_seen"] for entry in status.get("sessions", [])
-            if isinstance(entry, dict) and entry.get("client")}
