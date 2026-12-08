@@ -81,6 +81,36 @@ def test_activity_keeps_the_last_200_calls_oldest_first_after_a_sequence_number(
     assert set(page["events"][0]) == {"seq", "time", "client", "tool", "summary", "duration_ms", "ok"}
 
 
+def test_overlapping_calls_keep_the_activity_in_order_and_the_first_call_current(state):
+    """A second agent's call is refused as busy at once while the first still runs."""
+
+    class Runtime:
+        def cancel(self):
+            return "first-run"
+
+    ctl = Control(PORT, Runtime())
+    first = ctl.begin("execute_script", "claude-ai")
+    second = ctl.begin("act", "codex")
+    ctl.end(second, "act", "codex", "click, refused busy", False)
+    assert ctl.status()["current"]["seq"] == first and ctl.status()["current"]["tool"] == "execute_script"
+    assert ctl.activity()["latest"] == 1
+    assert ctl.cancel() == {"ok": True, "cancelled": True, "seq": first}
+    ctl.end(first, "execute_script", "claude-ai", "script", False)
+    page = ctl.activity()
+    assert page["latest"] == 2 and [event["seq"] for event in page["events"]] == [1, 2]
+    assert [event["tool"] for event in page["events"]] == ["act", "execute_script"]
+    assert ctl.activity(after=1)["events"][0]["tool"] == "execute_script"  # Nothing is skipped.
+    assert ctl.status()["current"] is None
+
+
+def test_cancel_stops_a_run_even_when_no_call_is_recorded(state):
+    class Runtime:
+        def cancel(self):
+            return "run"
+
+    assert Control(PORT, Runtime()).cancel() == {"ok": True, "cancelled": True, "seq": None}
+
+
 def test_current_call_is_reported_until_it_ends(state):
     ctl = Control(PORT)
     seq = ctl.begin("act", "claude-code")
@@ -171,8 +201,11 @@ def test_unknown_commands_wrong_methods_and_bad_queries_get_json_errors(state):
 def test_pause_resume_cancel_and_shutdown(state):
     class Runtime:
         cancelled = 0
+        running = False
 
         def cancel(self):
+            if not self.running:
+                return None
             self.cancelled += 1
             return "run-id"
 
@@ -186,6 +219,7 @@ def test_pause_resume_cancel_and_shutdown(state):
     assert http.post("/control/v1/resume", headers=auth(ctl)).json() == {"ok": True, "paused": False}
     assert http.post("/control/v1/cancel", headers=auth(ctl)).json() == {"ok": True, "cancelled": False, "seq": None}
     seq = ctl.begin("act", "claude-ai")
+    runtime.running = True
     assert http.post("/control/v1/cancel", headers=auth(ctl)).json() == {"ok": True, "cancelled": True, "seq": seq}
     assert runtime.cancelled == 1
     assert http.post("/control/v1/shutdown", headers=auth(ctl)).json()["ok"] is True

@@ -24,7 +24,7 @@ The codes are `unauthorized` (401), `origin_refused` and `host_refused` (403), `
 | `GET /control/v1/activity?after=<seq>&limit=<n>` | Recent tool calls with a sequence number above `after` (default 0), oldest first, at most `limit` (1 to 200, default 50) |
 | `POST /control/v1/pause` | Refuse tool calls until resumed. Replies `{"ok": true, "paused": true}` |
 | `POST /control/v1/resume` | Accept tool calls again. Replies `{"ok": true, "paused": false}` |
-| `POST /control/v1/cancel` | Stop the run in progress, if any. Replies `{"ok": true, "cancelled": true, "seq": 41}`, or `"cancelled": false, "seq": null` when nothing was running |
+| `POST /control/v1/cancel` | Stop the run in progress, if any. Replies `{"ok": true, "cancelled": true, "seq": 12}` with the number of the current call (see Status), or `"cancelled": false` when nothing was running |
 | `POST /control/v1/shutdown` | Reply `{"ok": true, "message": "dos-win-mcp is stopping."}`, stop the run in progress, and stop the service |
 
 A tool call made while the service is paused is not run. It fails with a message saying that the user paused dos-win-mcp and nothing was sent to Windows. Pausing does not stop a run already in progress; cancel does. A cancelled run ends in the state `cancelled`, and its reply says the user stopped it.
@@ -36,11 +36,11 @@ A tool call made while the service is paused is not run. It fails with a message
  "paused": false, "elevated": false, "user": "MACHINE\\name",
  "sessions": [{"client": "claude-ai", "client_version": "1.2.3", "connected_at": 1796700100.0,
                "last_call_at": 1796700160.0, "last_seen": 1796700160.0}],
- "current": {"seq": 41, "tool": "act", "client": "claude-ai", "started_at": 1796700159.5},
+ "current": {"seq": 12, "tool": "act", "client": "claude-ai", "started_at": 1796700159.5},
  "recording": false}
 ```
 
-`elevated` says whether the service runs with administrator rights. `recording` says whether a screen recording is in progress. `current` is `null` when no call is running. Times are Unix seconds.
+`elevated` says whether the service runs with administrator rights. `recording` says whether a screen recording is in progress. `current` is the tool call that has been running longest, or `null` when none is. Its `seq` numbers calls in the order they started; it is not an activity number. When agents make calls at the same time, cancel stops the run in progress, whichever call started it. Times are Unix seconds.
 
 `sessions` lists the apps seen in the last 300 seconds, most recent first. `client` and `client_version` are the names the app gave in its MCP handshake. When an app connects through `dos-win-mcp attach`, the relay passes the app's own name and version to the service with every call, and repeats them once a minute, so `sessions` names the app and not the relay. `connected_at` is the last time the app introduced itself, by its handshake or the relay's once-a-minute repeat. `last_call_at` is the time of its last tool call, or `null`. `last_seen` is the later of the two. An app that connects straight to the HTTP endpoint is named by its handshake, but its tool calls are recorded under `unknown`, because the service keeps no session between requests.
 
@@ -52,6 +52,6 @@ A tool call made while the service is paused is not run. It fails with a message
    "summary": "look, window \"Untitled - Notepad\"", "duration_ms": 198, "ok": true}]}
 ```
 
-The service keeps the last 200 calls in memory. `latest` is the sequence number of the newest finished call, so the next poll can pass it as `after`. `ok` is false for a call that failed, timed out, was cancelled or was refused while paused.
+The service keeps the last 200 calls in memory. Calls are numbered in the order they finish, so the numbers only grow, and `latest` is the number of the newest finished call: the next poll can pass it as `after`. `ok` is false for a call that failed, timed out, was cancelled or was refused while paused.
 
 A `summary` names only the kind of action and the window's title, such as `set_text, window "Sign in"`, `3 steps: click, type, key`, `wait until settled` or `script`. It never contains text an agent typed, keys, script source, script arguments or image data.

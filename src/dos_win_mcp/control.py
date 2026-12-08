@@ -124,8 +124,9 @@ class Control:
         self._lock = threading.Lock()
         self._clients = {}
         self._events = deque(maxlen=ACTIVITY_SIZE)
-        self._seq = 0
-        self._current = None
+        self._seq = 0  # the last event's number
+        self._calls = 0  # the last call id
+        self._running = {}  # call id -> the call in flight
 
     # Token file
 
@@ -182,19 +183,29 @@ class Control:
     # Activity
 
     def begin(self, tool, client):
-        with self._lock:
-            self._seq += 1
-            self._current = {"seq": self._seq, "tool": tool, "client": client, "started_at": self.clock()}
-            return self._seq
+        """Note a call that has started; returns its id for `end`.
 
-    def end(self, seq, tool, client, summary, ok):
+        Calls overlap (a second agent's call is refused as busy at once while the first runs), so the
+        calls in flight are kept by id, and an event takes its sequence number when it finishes: the
+        activity list is then always in sequence order and `latest` never goes back.
+        """
+        with self._lock:
+            self._calls += 1
+            self._running[self._calls] = {"seq": self._calls, "tool": tool, "client": client,
+                                          "started_at": self.clock()}
+            return self._calls
+
+    def end(self, call, tool, client, summary, ok):
         now = self.clock()
         with self._lock:
-            started = self._current["started_at"] if self._current and self._current["seq"] == seq else now
-            self._events.append({"seq": seq, "time": now, "client": client, "tool": tool, "summary": summary,
+            started = self._running.pop(call, {}).get("started_at", now)
+            self._seq += 1
+            self._events.append({"seq": self._seq, "time": now, "client": client, "tool": tool, "summary": summary,
                                  "duration_ms": max(0, round((now - started) * 1000)), "ok": bool(ok)})
-            if self._current and self._current["seq"] == seq:
-                self._current = None
+
+    def _current_call(self):
+        """The call that has run longest: the one that holds the desktop. Call with the lock held."""
+        return dict(min(self._running.values(), key=lambda call: call["seq"])) if self._running else None
 
     def activity(self, after=0, limit=50):
         with self._lock:
@@ -204,7 +215,7 @@ class Control:
 
     def status(self):
         with self._lock:
-            current = dict(self._current) if self._current else None
+            current = self._current_call()
         recording = bool(self.runtime is not None and getattr(self.runtime, "recording_active", None)
                          and self.runtime.recording_active())
         return {"ok": True, "version": __version__, "port": self.port, "pid": self.pid,
@@ -212,9 +223,10 @@ class Control:
                 "user": self.user, "sessions": self.sessions(), "current": current, "recording": recording}
 
     def cancel(self):
+        """Stop the run in progress, whichever call started it."""
         with self._lock:
-            current = dict(self._current) if self._current else None
-        stopped = self.runtime.cancel() if self.runtime is not None and current else None
+            current = self._current_call()
+        stopped = self.runtime.cancel() if self.runtime is not None else None
         return {"ok": True, "cancelled": bool(stopped), "seq": current["seq"] if current else None}
 
 
