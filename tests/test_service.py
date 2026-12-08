@@ -163,6 +163,12 @@ class Scheduler:
         self.stops += 1
         self.state = "ready"
 
+    def delete(self, name):
+        if self.deny:
+            raise ServiceError("needs_admin", "elevate")
+        self.deleted = getattr(self, "deleted", 0) + 1
+        self.xml = None
+
 
 class Desktop:
     """The port: nothing, dos-win-mcp, or something else."""
@@ -370,6 +376,23 @@ def test_stop_reports_a_service_it_cannot_stop():
     with pytest.raises(ServiceError) as error:
         make(Scheduler(), Desktop({"name": "dos-win-mcp", "version": ""})).stop()
     assert error.value.code == "still_running"
+
+
+def test_remove_stops_the_service_and_deletes_its_task():
+    desktop = Desktop({"name": "dos-win-mcp", "version": "0.3.0"})
+    scheduler = Scheduler(TASK_0_2_0, "running")
+    svc = make(scheduler, desktop)
+    assert svc.remove() == {"ok": True, "removed": True, "task": svc.name}
+    assert desktop.shutdowns == 1 and scheduler.xml is None
+    assert svc.remove() == {"ok": True, "removed": False, "task": svc.name}  # Nothing left to remove.
+
+
+def test_remove_reports_an_elevated_task_it_cannot_delete():
+    scheduler = Scheduler(TASK_0_2_0)
+    scheduler.deny = True
+    with pytest.raises(ServiceError) as error:
+        make(scheduler, Desktop()).remove()
+    assert error.value.code == "needs_admin" and scheduler.xml is not None
 
 
 def test_autostart_on_off_and_status():

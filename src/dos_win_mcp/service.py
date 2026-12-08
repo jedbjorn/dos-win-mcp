@@ -297,6 +297,17 @@ class TaskScheduler:
                                    "Stop it from an elevated prompt.") from exc
             raise ServiceError("stop_failed", f"Task Scheduler could not stop the task: {exc}") from exc
 
+    def delete(self, name):
+        try:
+            self._folder.DeleteTask(name, 0)
+        except self._com_error as exc:
+            if self._codes(exc) & set(self.NOT_FOUND):
+                return
+            if self._denied(exc):
+                raise ServiceError("needs_admin", "The task was registered with administrator rights. "
+                                   "Run this command once from an elevated prompt to remove it.") from exc
+            raise ServiceError("task_failed", f"Task Scheduler could not remove the task: {exc}") from exc
+
 
 def windows_identity():
     """(SID, DOMAIN\\name) of the current user."""
@@ -590,6 +601,14 @@ class Service:
     def restart(self, timeout=60.0):
         self.stop()
         return self.start(timeout)
+
+    def remove(self):
+        """Stop the service and delete its task; what the uninstaller runs. A missing task is not an error."""
+        self.stop()
+        if self._task() is None:
+            return {"ok": True, "removed": False, "task": self.name}
+        self.scheduler.delete(self.name)
+        return {"ok": True, "removed": True, "task": self.name}
 
     def autostart(self, action):
         task = self._task()

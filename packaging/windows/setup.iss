@@ -794,7 +794,6 @@ end;
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Msg, Reply, Report, Issues: String;
-  Code: Integer;
 begin
   if Step = usUninstall then begin
     Issues := '';
@@ -808,16 +807,14 @@ begin
       else if CliPresent then
         Issues := Issues + Msg + #13#10;
     end;
-    Msg := RunCli(ServiceArgs('autostart off'), Reply);
-    if Msg <> '' then Log(Msg);
-    { The CLI has no command to delete the task; remove the one it reported by name. }
-    if ServiceTask <> '' then begin
-      Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "' + ServiceTask + '" /F', '',
-        SW_HIDE, ewWaitUntilTerminated, Code);
-      Log('schtasks /Delete ' + ServiceTask + ': exit code ' + IntToStr(Code));
-      if (Code <> 0) and (TaskCommand(ServiceTask) <> '') then
-        Issues := Issues + 'Could not remove the scheduled task ' + ServiceTask +
-          '. If it was registered with administrator rights, remove it in Task Scheduler as an administrator.' + #13#10;
+    { The CLI stops the service and deletes its scheduled task. }
+    Msg := RunCli(ServiceArgs('remove'), Reply);
+    if Msg <> '' then begin
+      Log(Msg);
+      if (ServiceTask = '') or (TaskCommand(ServiceTask) <> '') then
+        Issues := Issues + 'Could not remove the dos-win-mcp scheduled task ' + ServiceTask + ': ' + Msg +
+          ' If it was registered with administrator rights, run "dos-win-mcp service remove" from an elevated ' +
+          'prompt before uninstalling, or delete the task in Task Scheduler as an administrator.' + #13#10;
     end;
     RegDeleteValue(HKCU, RunKey, RunValue);
     SetUserPath(False);

@@ -49,6 +49,10 @@ class FakeService:
     def restart(self, timeout):
         return self.start(timeout)
 
+    def remove(self):
+        FakeService.calls.append(("remove", self.port))
+        return {"ok": True, "removed": True, "task": "t"}
+
     def autostart(self, setting):
         FakeService.calls.append(("autostart", setting))
         return {"ok": True, "autostart": setting == "on", "task": "t", "changed": True}
@@ -100,6 +104,11 @@ def test_unforeseen_faults_still_print_one_json_object(capsys, monkeypatch):
     monkeypatch.setattr(service, "Service", Broken)
     code, out = run(capsys, "service", "status", "--json")
     assert code == 1 and one_json(out) == {"ok": False, "error": "internal", "message": "OSError: boom"}
+
+
+def test_service_remove_reaches_the_service(capsys, fake_service):
+    code, out = run(capsys, "service", "remove", "--port", "18765", "--json")
+    assert code == 0 and one_json(out)["removed"] is True and fake_service.calls == [("remove", 18765)]
 
 
 def test_human_output_without_json(capsys, fake_service):
@@ -171,7 +180,9 @@ def test_clients_exit_code_is_the_packages(capsys, clients_cli):
 
 
 def test_clients_without_the_package(capsys, monkeypatch):
-    monkeypatch.setitem(sys.modules, "dos_win_mcp.clients", None)  # makes the import fail
+    # Makes the import fail, even when an earlier test has imported the package.
+    monkeypatch.setitem(sys.modules, "dos_win_mcp.clients", None)
+    monkeypatch.setitem(sys.modules, "dos_win_mcp.clients.cli", None)
     code, out = run(capsys, "clients", "list", "--json")
     assert code == 1 and one_json(out)["error"] == "clients_unavailable"
 
