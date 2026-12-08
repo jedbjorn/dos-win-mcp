@@ -300,6 +300,102 @@ def test_attach_passes_the_upstream_app_through_to_the_service():
     assert sent == [("call", "observe", None), ("ping", stamp), ("call", "observe", stamp)]
 
 
+def test_without_the_sdks_middleware_the_service_starts_and_records_unknown(state, monkeypatch, capsys):
+    """The SDK marks MCPServer.middleware provisional: if it goes or changes shape, nothing else breaks."""
+
+    class NoMiddleware(server.MCPServer):
+        @property
+        def middleware(self):
+            raise AttributeError("middleware")
+
+    monkeypatch.setattr(server, "MCPServer", NoMiddleware)
+    runtime = FakeRuntime()
+    ctl = Control(PORT, runtime)
+    mcp = server.build_server(runtime, PORT, ctl)
+    result = asyncio.run(mcp.call_tool("observe", {"window": "w1"}))
+    assert not result.is_error and runtime.calls == 1
+    assert ctl.activity()["events"][-1]["client"] == "unknown"
+    assert "no usable middleware chain" in capsys.readouterr().err
+    relayed = server.build_server(None, PORT)  # The relay builds too.
+    assert relayed.name == "dos-win-mcp"
+
+
+def test_a_request_of_an_unexpected_shape_is_passed_on_and_recorded_as_unknown(state, capsys):
+    runtime = FakeRuntime()
+    ctl = Control(PORT, runtime)
+    mcp = server.build_server(runtime, PORT, ctl)
+
+    class Odd:  # No method, no params: what a changed SDK might hand over.
+        pass
+
+    async def call(ctx, *more, **extra):
+        assert more == ("extra",) and extra == {"flag": True}
+        return await mcp.call_tool("observe", {})
+
+    asyncio.run(mcp.middleware[-1](Odd(), call, "extra", flag=True))
+    assert ctl.activity()["events"][-1]["client"] == "unknown"
+    assert "recorded as 'unknown'" in capsys.readouterr().err
+
+
+def test_attach_still_relays_when_the_sdk_takes_no_meta(capsys):
+    sent = []
+
+    class Session:  # An SDK whose session methods have no `meta`.
+        async def call_tool(self, name, arguments):
+            sent.append(("call", name))
+
+        async def send_ping(self):
+            sent.append(("ping",))
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def connect(port):
+        yield Session()
+
+    class Hello:
+        method = "initialize"
+        params = {"clientInfo": {"name": "claude-ai", "version": "1.2.3"}}
+
+    async def main():
+        relayed = server.build_server(None, 9876)
+        async with relayed.settings.lifespan(relayed):
+            async def done(ctx):
+                return None
+
+            await relayed.middleware[-1](Hello(), done)
+            await asyncio.sleep(0.05)
+            await relayed.call_tool("observe", {})
+            await relayed.call_tool("observe", {})
+
+    with patch.object(server, "connect", connect):
+        asyncio.run(main())
+    assert sent == [("ping",), ("call", "observe"), ("call", "observe")]
+    assert capsys.readouterr().err.count("does not take 'meta'") == 1
+
+
+def test_mcp_answers_through_a_tunnel_on_another_port_but_control_does_not(state):
+    """Other projects and the benchmark reach /mcp through e.g. local 28765 -> guest 8765."""
+    runtime = FakeRuntime()
+    ctl = Control(PORT, runtime)
+    app = server.http_app(server.build_server(runtime, PORT, ctl))
+    hello = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "tunnel", "version": "1"}}}
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    with TestClient(app, base_url="http://127.0.0.1:28765") as http:
+        for host in ("127.0.0.1:28765", "localhost:28765", f"127.0.0.1:{PORT}"):
+            answer = http.post("/mcp", json=hello, headers={**headers, "Host": host})
+            assert answer.status_code == 200, (host, answer.text)
+            assert answer.json()["result"]["serverInfo"]["name"] == "dos-win-mcp"
+        refused = http.get("/control/v1/status", headers=auth(ctl, Host="127.0.0.1:28765"))
+        assert (refused.status_code, refused.json()["error"]) == (403, "host_refused")
+        own = http.get("/control/v1/status", headers=auth(ctl, Host=f"127.0.0.1:{PORT}"))
+        assert own.status_code == 200 and own.json()["port"] == PORT
+        # Another host name is still refused on /mcp, as before.
+        other = http.post("/mcp", json=hello, headers={**headers, "Host": "attacker.test:28765"})
+        assert other.status_code >= 400
+
+
 def test_status_reports_an_active_recording(state, tmp_path):
     from dos_win_mcp.runtime import Runtime
 

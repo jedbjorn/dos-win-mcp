@@ -109,6 +109,22 @@ def _client_from(ctx):
     return None
 
 
+def _add_middleware(mcp, middleware):
+    """Add `middleware` to the SDK's request chain, which the SDK marks provisional.
+
+    Without a usable chain the service still starts and serves every tool; it only cannot tell
+    which app made a call, so it records `unknown`.
+    """
+    try:
+        chain = mcp.middleware
+        chain.append(middleware)
+    except Exception as exc:
+        _say(f"dos-win-mcp: this MCP SDK has no usable middleware chain ({type(exc).__name__}: {exc}); "
+             "the service will show every app as 'unknown'.")
+        return False
+    return True
+
+
 def build_server(runtime, port=8765, control=None):
     """The MCP server: run calls on this desktop (`runtime`), or relay them to the service on `port`.
 
@@ -120,7 +136,22 @@ def build_server(runtime, port=8765, control=None):
     def stamp():
         """The relayed app's name and version, for the service to see."""
         client = kept.get("client")
-        return {"meta": {CLIENT_META: client}} if client else {}
+        return {CLIENT_META: client} if client else None
+
+    async def stamped(method, *args):
+        """Call a session method with the stamp as `meta`, or without it if this SDK takes no `meta`."""
+        meta = stamp()
+        if meta and kept.get("meta_ok", True):
+            try:
+                return await method(*args, meta=meta)
+            except TypeError as exc:
+                # Raised while binding the arguments, before anything was sent.
+                if "meta" not in str(exc):
+                    raise
+                kept["meta_ok"] = False
+                _say(f"dos-win-mcp: this MCP SDK does not take 'meta' ({exc}); the service will show "
+                     "this app as 'unknown'.")
+        return await method(*args)
 
     @asynccontextmanager
     async def lifespan(_):
@@ -143,9 +174,9 @@ def build_server(runtime, port=8765, control=None):
     async def heartbeat():
         """Tell the service which app this relay serves as soon as it is known, and again every minute."""
         await known.wait()
-        while True:
+        while kept.get("meta_ok", True):
             try:
-                await relay(lambda session: session.send_ping(meta={CLIENT_META: kept["client"]}))
+                await relay(lambda session: stamped(session.send_ping))
             except Exception:
                 pass  # The next call reconnects; the service may be restarting.
             await anyio.sleep(HEARTBEAT_SECONDS)
@@ -176,24 +207,33 @@ def build_server(runtime, port=8765, control=None):
         "Read winmcp://reference/api for signatures."
     ))
 
-    async def identify(ctx, call_next):
-        """Note which app sent the request: in the service for activity, in the relay to pass it on."""
+    async def identify(ctx, call_next, *more, **extra):
+        """Note which app sent the request: in the service for activity, in the relay to pass it on.
+
+        The SDK marks its middleware provisional. Whatever shape a request takes, it is passed on
+        unchanged; if the app cannot be read from it, the call is recorded under `unknown`.
+        """
+        client = None
         try:
             client = _client_from(ctx)
-        except Exception:
-            client = None
-        if client and runtime is None and ctx.method == "initialize":
-            kept["client"] = {"name": client[0], "version": client[1]}
-            known.set()
-        if client and control is not None and ctx.method != "tools/call":  # A call is recorded as a call.
-            control.seen(*client)
+            method = ctx.method
+            if client and runtime is None and method == "initialize":
+                kept["client"] = {"name": client[0], "version": client[1]}
+                known.set()
+            if client and control is not None and method != "tools/call":  # A call is recorded as a call.
+                control.seen(*client)
+        except Exception as exc:
+            if not kept.get("identify_failed"):
+                kept["identify_failed"] = True
+                _say(f"dos-win-mcp: could not read the app's name from a request ({type(exc).__name__}: "
+                     f"{exc}); its calls are recorded as 'unknown'.")
         token = current_client.set(client)
         try:
-            return await call_next(ctx)
+            return await call_next(ctx, *more, **extra)
         finally:
             current_client.reset(token)
 
-    mcp.middleware.append(identify)
+    _add_middleware(mcp, identify)
     if control is not None:
         mcp.custom_route(CONTROL_PATH, methods=["GET", "POST"])(endpoint(control))
 
@@ -225,9 +265,9 @@ def build_server(runtime, port=8765, control=None):
         """
         arguments = {key: value for key, value in arguments.items() if value is not None}
         if runtime is None:
-            return await relay(lambda session: session.call_tool(
-                verb, {"timeout_ms": timeout_ms, **arguments, **({"run_id": run_id} if run_id else {})},
-                **stamp()))
+            return await relay(lambda session: stamped(
+                session.call_tool, verb,
+                {"timeout_ms": timeout_ms, **arguments, **({"run_id": run_id} if run_id else {})}))
         return await tracked(verb, arguments, lambda: run_look(verb, arguments, timeout_ms, run_id, extra_ms))
 
     async def run_look(verb, arguments, timeout_ms, run_id, extra_ms):
@@ -272,9 +312,9 @@ def build_server(runtime, port=8765, control=None):
     async def execute_script(source: str, args: dict | None = None, timeout_ms: int = 15000,
                              run_id: str | None = None) -> CallToolResult:
         if runtime is None:
-            return await relay(lambda session: session.call_tool("execute_script", {
+            return await relay(lambda session: stamped(session.call_tool, "execute_script", {
                 "source": source, "args": args or {}, "timeout_ms": timeout_ms, "run_id": run_id,
-            }, **stamp()))
+            }))
         return await tracked("execute_script", {}, lambda: run_script(source, args, timeout_ms, run_id))
 
     async def run_script(source, args, timeout_ms, run_id):
@@ -386,6 +426,16 @@ def _bind(port):
     return sock
 
 
+def http_app(mcp):
+    """The service's HTTP app: `/mcp` and the control interface.
+
+    `/mcp` accepts any port in the Host header, so a client can reach it through an SSH tunnel on
+    another local port (the SDK allows `127.0.0.1:*` and `localhost:*`). Only the control interface
+    insists on the service's own port.
+    """
+    return mcp.streamable_http_app(stateless_http=True, json_response=True, host="127.0.0.1")
+
+
 def serve(port, runtime=None):
     """Serve MCP and the control interface on 127.0.0.1:`port` until stopped."""
     import uvicorn
@@ -396,7 +446,7 @@ def serve(port, runtime=None):
         try:
             control = Control(port, runtime)
             mcp = build_server(runtime, port, control)
-            app = mcp.streamable_http_app(stateless_http=True, json_response=True, host="127.0.0.1")
+            app = http_app(mcp)
             server = uvicorn.Server(uvicorn.Config(app, log_level=mcp.settings.log_level.lower(),
                                                    timeout_graceful_shutdown=5))
 
