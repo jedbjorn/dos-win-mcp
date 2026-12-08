@@ -6,7 +6,7 @@ The desktop service answers a small HTTP interface beside `/mcp` on its own loop
 
 When the service starts, it writes a random token to `%LOCALAPPDATA%\dos-win-mcp\control-<port>.token`, and removes the file when it stops. Send the token as `Authorization: Bearer <token>`. Only the Windows user that runs the service can read the file.
 
-The service refuses, with status 403, any request that has an `Origin` header, and any request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`. A web page therefore cannot call it. Through an SSH tunnel, forward the same port number on the development host, for example `ssh -NT -L 127.0.0.1:8765:127.0.0.1:8765 w10c`, since a different local port changes the `Host` header.
+The service refuses, with status 403, any request that has an `Origin` header, and any request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`. A web page therefore cannot call it. Through an SSH tunnel, forward the same port number on the development host, for example `ssh -NT -L 127.0.0.1:8765:127.0.0.1:8765 w10c`, since a different local port changes the `Host` header. These checks cover `/control/` only. `/mcp` takes any loopback `Host` port, so an MCP client can use a tunnel on another local port.
 
 Errors have an HTTP status and this body.
 

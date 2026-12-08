@@ -62,7 +62,7 @@ $p.ExitCode
 | 7 | Nothing changed: dos-win-mcp is still running from the install folder. Quit the agents that use it and run setup again |
 | Other | [Inno Setup's exit codes](https://jrsoftware.org/ishelp/index.php?topic=setupexitcodes) |
 
-Two more switches are for testing: `/PORT=<n>` runs the service on another port (default 8765), and `/DIR="<folder>"` installs somewhere other than `%LOCALAPPDATA%\Programs\dos-win-mcp`.
+Two more switches are for testing: `/PORT=<n>` runs the service on another port (default 8765), and `/DIR="<folder>"` installs somewhere other than `%LOCALAPPDATA%\Programs\dos-win-mcp`. Setup refuses a `/DIR` folder that has files in it but no dos-win-mcp install, because uninstall deletes the install folder.
 
 ## Upgrade
 
@@ -83,7 +83,7 @@ After the move, nothing starts 0.2.0's code again:
 - Setup puts `%LOCALAPPDATA%\Programs\dos-win-mcp\bin` first on your PATH and takes the venv's `Scripts` folder off it, so `dos-win-mcp` runs the new install. New SSH sessions and newly started programs see the new PATH.
 - The venv's own commands start the new install. Setup replaces the venv's `dos_win_mcp\server.py` with a short file that runs the new install's Python with the same arguments, and keeps the original beside it as `server.py.0.2.0`. A remote command or an agent setting that still names `...\dos-win-mcp\venv\Scripts\dos-win-mcp.exe attach` therefore keeps working, and a 0.2.0 command can no longer re-register the service for the venv.
 
-Keep the venv while anything names a file in it. You can change such a command to `dos-win-mcp attach`, or to `%LOCALAPPDATA%\Programs\dos-win-mcp\bin\dos-win-mcp.cmd attach`, and then delete `%LOCALAPPDATA%\dos-win-mcp\venv`. Uninstalling dos-win-mcp puts the venv's original file back, and its PATH entry if setup took it off.
+Keep the venv while anything names a file in it. You can change such a command to `dos-win-mcp attach`, or to `%LOCALAPPDATA%\Programs\dos-win-mcp\bin\dos-win-mcp.cmd attach`, and then delete `%LOCALAPPDATA%\dos-win-mcp\venv`. Uninstalling dos-win-mcp puts the venv's original file back, and its PATH entry if setup took it off. Uninstall also removes the service's scheduled task, so 0.2.0 does not start at sign-in. The venv's `dos-win-mcp.exe attach` registers a task again when it finds no service, as 0.2.0 always did, without a logon trigger.
 
 ## Uninstall
 
@@ -94,5 +94,7 @@ Open **Settings > Apps**, choose **dos-win-mcp** and **Uninstall**. To uninstall
 ```
 
 Uninstall closes the tray app, stops the service, removes its scheduled task, removes the agent registrations that dos-win-mcp made, removes the tray's sign-in entry, the PATH entry and the Start menu shortcut, and deletes the install folder. If an agent still has dos-win-mcp open, it asks you to quit the agent and retry. If an agent's settings could not be cleaned up, it says so, and `%LOCALAPPDATA%\dos-win-mcp-uninstall.log` lists what to fix.
+
+A task registered from an elevated prompt can only be deleted by an elevated command. An interactive uninstall then asks once for administrator rights, and deletes nothing if they are given for another account. A silent uninstall that is not elevated cannot ask: it leaves the task and reports it. Run the silent uninstall from an elevated prompt or an administrator's SSH session, or run `dos-win-mcp service remove` from an elevated prompt first.
 
 It then asks whether to delete `%LOCALAPPDATA%\dos-win-mcp` with your logs, settings and recordings. The default is **No**. A silent uninstall never deletes it.

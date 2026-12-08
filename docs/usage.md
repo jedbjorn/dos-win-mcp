@@ -2,7 +2,9 @@
 
 ## Prepare the guest and host
 
-Use a Windows development VM with OpenSSH access and an active, unlocked desktop. Sign in to the desktop with the same account that SSH uses. The [quick start](../README.md#quick-start) installs the package in a guest Python 3.12 virtual environment and defines the stdio connection. Set up noninteractive SSH authentication from the development host before connecting the MCP client.
+Use a Windows development VM with OpenSSH access and an active, unlocked desktop. Sign in to the desktop with the same account that SSH uses. Install dos-win-mcp on the guest with [the installer](install.md), quiet mode on a test VM, or with pip into a virtual environment as in the [quick start](../README.md#install-with-pip). The quick start also defines the stdio connection. Set up noninteractive SSH authentication from the development host before connecting the MCP client.
+
+With the installer, the remote command is `dos-win-mcp attach`, because setup puts `%LOCALAPPDATA%\Programs\dos-win-mcp\bin` on the user's PATH and new SSH sessions see it. With pip, name the venv's `Scripts\dos-win-mcp.exe` unless that folder is on the PATH. The examples below use a pip checkout at `C:\dev\dos-win-mcp`.
 
 In `attach` mode, SSH bridges MCP stdio to the guest loopback service. When nothing listens on the port, `attach` starts the service the same way as `dos-win-mcp service start`: it creates the interactive scheduled task `dos-win-mcp-<Windows user SID>-<port>` if there is none, starts it, and waits up to 90 seconds for the service to answer. Subsequent connections reuse the service. Check SSH stderr and `%LOCALAPPDATA%\dos-win-mcp\desktop-8765.log` for startup diagnostics. If a call returns `unavailable`, confirm that the guest desktop session is active and unlocked.
 
@@ -36,7 +38,7 @@ With `--json`, a command prints exactly one JSON object and nothing else, and ex
 
 `state` is `running`, `starting` (the task runs but the service does not answer yet) or `stopped`. `version`, `pid` and `paused` come from the running service; a service older than 0.3.0 reports no version, and `detail` says so. Until the service answers, `elevated` says whether the task asks for administrator rights. `install_mode` is the mode recorded by the installer, or `null` for a pip install. `autostart on|off|status` prints `{"ok": true, "autostart": true, "task": "…", "changed": false}`. A failure prints `{"ok": false, "error": "<code>", "message": "<sentence>"}`; the codes are `not_windows`, `port_in_use`, `start_failed`, `start_timeout`, `still_running`, `needs_admin`, `task_failed`, `stop_failed`, `busy`, `usage` and `internal`.
 
-`dos-win-mcp clients` connects local agent apps such as Claude Desktop to dos-win-mcp. Run `dos-win-mcp clients --help` for its commands.
+`dos-win-mcp clients` connects local agent apps such as Claude Desktop to dos-win-mcp, as the app's **Agents** page does. Run `dos-win-mcp clients --help` for its commands. The registered command carries `--port` when the service is not on 8765, taken from `--port` or from the installer's `install.json`.
 
 The default deployment is a single-user development VM. Any process or SSH client that can reach the guest loopback endpoint can run Python with the service user’s Windows permissions, including reading and writing guest files, using native APIs, and starting subprocesses. The [control interface](control.md) on the same port additionally needs a token that only the service user can read.
 
@@ -63,7 +65,7 @@ An existing service started by `attach` can also handle HTTP clients on that por
 ssh -NT -L 127.0.0.1:8765:127.0.0.1:8765 w10c
 ```
 
-Point a Streamable HTTP MCP client at `http://127.0.0.1:8765/mcp` or run `python scripts/smoke.py` from the host checkout. If you choose a custom guest port, pass `--port` to `serve` or `attach` and adjust the tunnel and client URL accordingly.
+Point a Streamable HTTP MCP client at `http://127.0.0.1:8765/mcp` or run `python scripts/smoke.py` from the host checkout. The local end of the tunnel can be any port, for example `-L 127.0.0.1:28765:127.0.0.1:8765` with the client at `http://127.0.0.1:28765/mcp`. The [control interface](control.md) is the exception: it needs the same port at both ends. If you choose a custom guest port, pass `--port` to `serve` or `attach` and adjust the tunnel and client URL accordingly.
 
 ## Look and act
 

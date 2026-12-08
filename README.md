@@ -4,35 +4,44 @@ Inspect and drive a signed-in Windows development VM from an MCP client over SSH
 
 ## Quick start
 
-In a PowerShell window on the signed-in guest desktop, install the checkout with Python 3.12.
+### Install with the installer
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install .
-```
+Download `dos-win-mcp-setup.exe` from the project's GitHub releases and run it as the Windows account that will use dos-win-mcp. It needs no administrator rights and no Python. It installs a private Python, starts the service in your desktop session and, in user mode, opens the dos-win-mcp app.
 
-On the development host, configure your MCP client to launch SSH over stdio. This example uses the SSH host alias `w10c` and a guest checkout at `C:\dev\dos-win-mcp`. Use the same Windows account for SSH and the desktop session.
+![The Agents page of the dos-win-mcp app, with Claude Desktop connected](docs/images/agents.png)
+
+On the app's **Agents** page, **Connect** registers dos-win-mcp with Claude Desktop, Claude Code, or the ChatGPT app and Codex CLI. Then quit the agent fully and open it again. On test VMs, a quiet mode installs only the service, which starts at every sign-in. [Read how to install, upgrade from 0.2.0 and uninstall](docs/install.md).
+
+### Connect from another machine over SSH
+
+On the development host, configure your MCP client to launch SSH over stdio. This example uses the SSH host alias `w10c`. Use the same Windows account for SSH and the desktop session.
 
 ```json
 {
   "mcpServers": {
     "windows": {
       "command": "ssh",
-      "args": ["-T", "-o", "BatchMode=yes", "w10c", "C:\\dev\\dos-win-mcp\\.venv\\Scripts\\dos-win-mcp.exe attach"]
+      "args": ["-T", "-o", "BatchMode=yes", "w10c", "dos-win-mcp attach"]
     }
   }
 }
 ```
 
-If the command is on the SSH user’s PATH, the remote command is simply `dos-win-mcp attach`. The first connection can start the service in the signed-in desktop through a per-user scheduled task. Scripts run with that user’s Windows permissions. [See setup, connection checks, and fixture commands](docs/usage.md).
+The installer puts `dos-win-mcp` on the user's PATH. The first connection can start the service in the signed-in desktop through a per-user scheduled task. Scripts run with that user's Windows permissions. [See setup, connection checks, and fixture commands](docs/usage.md).
 
-To have the service start whenever you sign in, run this once on the guest.
+### Install with pip
+
+Installing the package with pip remains supported, for a checkout or a machine with its own Python 3.10 or later. Use the installer or pip on a machine, not both. In a PowerShell window on the signed-in guest desktop:
 
 ```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
 .\.venv\Scripts\dos-win-mcp.exe service autostart on
 ```
 
-`dos-win-mcp service status`, `start`, `stop` and `restart` manage the service by hand, and print JSON with `--json`. A [control interface](docs/control.md) on the service's port reports what it is doing and can pause it, stop the current action or shut it down.
+`service autostart on` has the service start whenever you sign in. Over SSH, name the venv's command, such as `C:\dev\dos-win-mcp\.venv\Scripts\dos-win-mcp.exe attach`, unless its `Scripts` folder is on the SSH user's PATH.
+
+`dos-win-mcp service status`, `start`, `stop` and `restart` manage the service by hand, and print JSON with `--json`. A [control interface](docs/control.md) on the service's port reports what it is doing and can pause it, stop the current action or shut it down. The app uses it.
 
 ## First MCP calls
 
