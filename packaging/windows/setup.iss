@@ -160,6 +160,17 @@ begin
   if IsQuietMode then Result := 'quiet' else Result := 'user';
 end;
 
+{ Whether setup runs with administrator rights. /DTestNotAdmin is for testing under Wine, where
+  setup always runs as an administrator; build.py never passes it. }
+function CallerIsAdmin: Boolean;
+begin
+#ifdef TestNotAdmin
+  Result := False;
+#else
+  Result := IsAdmin;
+#endif
+end;
+
 function WantAutostart: Boolean;
 begin
   Result := IsQuietMode or WizardIsTaskSelected('autostart');
@@ -288,9 +299,11 @@ begin
   Log('Exit code ' + IntToStr(Code) + '. Output: ' + Trim(Reply));
   if LastErr <> '' then Log('Last error line: ' + LastErr);
   if Code = 0 then Exit;
-  if Code = 2 then
-    { argparse: unknown command or option }
-    Result := 'This build of dos-win-mcp does not support "dos-win-mcp ' + Args + ' --json" (' + LastErr + ').'
+  if (Code = 2) or (JsonField(Reply, 'error') = 'usage') then begin
+    { An unknown command or option: argparse's exit code 2, or the CLI's "usage" error with --json }
+    if JsonField(Reply, 'message') <> '' then LastErr := JsonField(Reply, 'message');
+    Result := 'This build of dos-win-mcp does not support "dos-win-mcp ' + Args + ' --json" (' + LastErr + ').';
+  end
   else begin
     Result := JsonField(Reply, 'message');
     if Result = '' then Result := LastErr;
@@ -392,7 +405,7 @@ var
   Code: Integer;
 begin
   if not FileExists(TrayPath) then Exit;
-  if IsAdmin then begin
+  if CallerIsAdmin then begin
     AddNote('Open dos-win-mcp from the Start menu to show its tray icon again.');
     Exit;
   end;
@@ -517,6 +530,102 @@ end;
 
 { ---- Service steps after the files are in place ---- }
 
+{ A failed start in quiet mode is only a note when the task itself is in order: no one may be signed in. }
+procedure StartFailed(Msg: String);
+begin
+  if IsQuietMode and WantAutostart and (SetupErrors = '') then
+    AddNote('The service did not start now, so it will start at the next sign-in. ' + Msg)
+  else
+    AddError(Msg);
+end;
+
+{ The program the service task runs, read back from Task Scheduler; '' if it cannot be read. }
+function TaskCommand(Task: String): String;
+var
+  Code, I: Integer;
+  Output: TExecOutput;
+begin
+  Result := '';
+  if Task = '' then Exit;
+  try
+    if ExecAndCaptureOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+        '-NoProfile -NonInteractive -Command "(Get-ScheduledTask -TaskPath ''\'' -TaskName ''' + Task + ''').Actions.Execute"',
+        '', SW_HIDE, ewWaitUntilTerminated, Code, Output) and (Code = 0) then
+      for I := 0 to GetArrayLength(Output.StdOut) - 1 do
+        if Trim(Output.StdOut[I]) <> '' then Result := Trim(Output.StdOut[I]);
+  except
+    Log('Could not read the task: ' + GetExceptionMessage);
+  end;
+  Log('Task ' + Task + ' runs: ' + Result);
+end;
+
+function ElevatedTaskMessage: String;
+begin
+  Result := 'The dos-win-mcp 0.2.0 service task was registered with administrator rights, so only an ' +
+    'elevated command can move it to this install. Its task still runs 0.2.0 from ' + OldVenv + '. ' +
+    'Run setup again from an elevated prompt (an administrator''s SSH session is elevated), or run ' +
+    '"dos-win-mcp service restart" once from an elevated prompt.';
+end;
+
+{ Run autostart and restart once with administrator rights. Windows asks the user. }
+function RestartElevated(Switch: String): Boolean;
+var
+  Code: Integer;
+  Py, Logged, Params: String;
+  Lines: AnsiString;
+begin
+  Py := '"' + PythonExe + '" -I -B -m dos_win_mcp ';
+  Logged := ExpandConstant('{tmp}\elevated-service.log');
+  Params := '/S /C "' + Py + ServiceArgs('autostart ' + Switch) + ' --json >> "' + Logged + '" 2>&1 & ' +
+    Py + ServiceArgs('restart') + ' --json >> "' + Logged + '" 2>&1"';
+  Result := ShellExec('runas', ExpandConstant('{cmd}'), Params, AppDir, SW_HIDE, ewWaitUntilTerminated, Code);
+  if not Result then Log('The elevated command did not run: ' + SysErrorMessage(Code));
+  if LoadStringFromFile(Logged, Lines) then Log('Elevated service commands: ' + String(Lines));
+end;
+
+{ 0.2.0's task runs the venv's pythonw.exe on port 8765. "service restart" from this install's
+  Python stops it and points the task here, unless the task was registered elevated and setup
+  is not: then the CLI would start the old task as it is, so ask for elevation instead. }
+procedure MigrateService(Switch: String);
+var
+  Msg, Reply, Runs: String;
+  Elevated: Boolean;
+begin
+  Elevated := False;
+  if RunCli(ServiceArgs('status'), Reply) = '' then begin
+    Elevated := JsonField(Reply, 'elevated') = 'true';
+    ServiceTask := JsonField(Reply, 'task');
+  end;
+  if Elevated and not CallerIsAdmin then begin
+    if WizardSilent then begin
+      AddError(ElevatedTaskMessage);
+      Exit;
+    end;
+    if (MsgBox('dos-win-mcp 0.2.0 runs with administrator rights. To move it to this install, ' +
+        'Windows will ask once for administrator rights.', mbConfirmation, MB_OKCANCEL) <> IDOK) or
+       not RestartElevated(Switch) then begin
+      AddError(ElevatedTaskMessage);
+      Exit;
+    end;
+  end else begin
+    Msg := RunCli(ServiceArgs('autostart ' + Switch), Reply);
+    if Msg <> '' then AddError(Msg);
+    Msg := RunCli(ServiceArgs('restart'), Reply);
+    if Msg <> '' then StartFailed(Msg);
+  end;
+  Runs := TaskCommand(ServiceTask);
+  if (Runs <> '') and not SamePath(Runs, AppDir + '\python\pythonw.exe') then begin
+    if Elevated and not CallerIsAdmin then AddError(ElevatedTaskMessage)
+    else AddError('The dos-win-mcp service task still runs ' + Runs + ', not this install.');
+    Exit;
+  end;
+  { The CLI failed: leave the agents on the venv, which still works with whatever runs. }
+  if SetupErrors <> '' then Exit;
+  if Runs = '' then Log('Could not confirm which Python the service task runs.');
+  ReconnectAgents;
+  AddNote('dos-win-mcp 0.2.0 in ' + OldVenv + ' is no longer used. You can delete that folder.');
+end;
+
 procedure ServiceSteps;
 var
   Msg, Reply, Switch: String;
@@ -526,22 +635,15 @@ begin
       'Setup installed the files but could not register or start the service.');
     Exit;
   end;
-  if Migrating then begin
-    { The 0.2.0 task runs the venv's pythonw.exe. Stop it; autostart and start then point it here. }
-    Msg := RunCli(ServiceArgs('stop'), Reply);
-    if Msg <> '' then AddError('Could not stop the dos-win-mcp 0.2.0 service. ' + Msg);
-  end;
   if WantAutostart then Switch := 'on' else Switch := 'off';
+  if Migrating then begin
+    MigrateService(Switch);
+    Exit;
+  end;
   Msg := RunCli(ServiceArgs('autostart ' + Switch), Reply);
   if Msg <> '' then AddError(Msg);
   Msg := RunCli(ServiceArgs('start'), Reply);
-  if Msg <> '' then begin
-    if IsQuietMode and WantAutostart and (SetupErrors = '') then
-      AddNote('The service did not start now, so it will start at the next sign-in. ' + Msg)
-    else
-      AddError(Msg);
-  end;
-  if Migrating then ReconnectAgents;
+  if Msg <> '' then StartFailed(Msg);
 end;
 
 { ---- Setup events ---- }
@@ -612,9 +714,9 @@ var
 begin
   Result := '';
   if FileExists(PythonExe) then begin
-    { Upgrade: stop what runs from the old files before replacing them. }
+    { Upgrade: stop what runs from the old files, on the port it was installed with. }
     CloseTray(TrayWasRunning);
-    Msg := RunCli(ServiceArgs('stop'), Reply);
+    Msg := RunCli('service stop --port ' + GetPreviousData('Port', DefaultPort), Reply);
     if Msg <> '' then Log('Stopping the installed service before the upgrade: ' + Msg);
   end;
   Result := FilesInUse;
@@ -636,8 +738,6 @@ begin
   ServiceSteps;
   { Interactive installs open the tray from the finished page instead. }
   if TrayWasRunning and IsUserMode and WizardSilent then RestartTray;
-  if Migrating then
-    AddNote('dos-win-mcp 0.2.0 in ' + OldVenv + ' is no longer used. You can delete that folder.');
   if SetupErrors <> '' then
     SuppressibleMsgBox('dos-win-mcp was installed, but these steps need attention:' + #13#10#13#10 +
       SetupErrors, mbError, MB_OK, IDOK);
@@ -693,16 +793,20 @@ end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
-  Msg, Reply: String;
-  Ids: TArrayOfString;
-  I, Code: Integer;
+  Msg, Reply, Report, Issues: String;
+  Code: Integer;
 begin
   if Step = usUninstall then begin
-    { The clients package removes only the registrations it owns. }
-    Ids := StringSplit('claude-desktop claude-code chatgpt-desktop codex-cli', [' '], stExcludeEmpty);
-    for I := 0 to GetArrayLength(Ids) - 1 do begin
-      Msg := RunCli('clients disconnect ' + Ids[I], Reply);
-      if Msg <> '' then Log(Msg);
+    Issues := '';
+    { The clients package removes every registration it owns and reports the rest. }
+    Msg := RunCli('clients uninstall', Reply);
+    if Msg <> '' then begin
+      Log(Msg);
+      Report := JsonField(Reply, 'report');
+      if Report <> '' then
+        Issues := Issues + 'Some agent settings could not be cleaned up. See ' + Report + '.' + #13#10
+      else if CliPresent then
+        Issues := Issues + Msg + #13#10;
     end;
     Msg := RunCli(ServiceArgs('autostart off'), Reply);
     if Msg <> '' then Log(Msg);
@@ -711,10 +815,17 @@ begin
       Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "' + ServiceTask + '" /F', '',
         SW_HIDE, ewWaitUntilTerminated, Code);
       Log('schtasks /Delete ' + ServiceTask + ': exit code ' + IntToStr(Code));
+      if (Code <> 0) and (TaskCommand(ServiceTask) <> '') then
+        Issues := Issues + 'Could not remove the scheduled task ' + ServiceTask +
+          '. If it was registered with administrator rights, remove it in Task Scheduler as an administrator.' + #13#10;
     end;
     RegDeleteValue(HKCU, RunKey, RunValue);
     SetUserPath(False);
     DeleteFile(StateDir + '\install.json');
+    if Issues <> '' then begin
+      Log(Issues);
+      SuppressibleMsgBox('dos-win-mcp is being removed, but:' + #13#10#13#10 + Issues, mbInformation, MB_OK, IDOK);
+    end;
   end;
   if Step = usPostUninstall then begin
     Msg := 'Remove the dos-win-mcp logs, settings and recordings in ' + StateDir + '?';

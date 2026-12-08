@@ -45,7 +45,7 @@ foreach ($file in 'python\python.exe', 'python\pythonw.exe', 'bin\dos-win-mcp.cm
     if (!(Test-Path -LiteralPath (Join-Path $Dir $file) -PathType Leaf)) { throw "Missing $file in $Dir." }
 }
 # No double quotes: Windows PowerShell 5 drops them from native arguments.
-& (Join-Path $Dir 'python\python.exe') -I -B -c 'import dos_win_mcp, mcp, PIL, pywinauto; print(dos_win_mcp.__file__)'
+& (Join-Path $Dir 'python\python.exe') -I -B -c 'import dos_win_mcp, mcp, PIL, pywinauto, win32com.client, pythoncom; print(dos_win_mcp.__file__)'
 if ($LASTEXITCODE -ne 0) { throw 'The private Python cannot import dos_win_mcp and its dependencies.' }
 $installed = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
 if ($installed.mode -ne $Mode) { throw "install.json says mode '$($installed.mode)', expected '$Mode'." }

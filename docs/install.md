@@ -70,7 +70,9 @@ An agent that is connected to dos-win-mcp keeps a copy of its Python open, so se
 
 ### From dos-win-mcp 0.2.0
 
-Version 0.2.0 was installed with pip into `%LOCALAPPDATA%\dos-win-mcp\venv`, and its service ran that venv's Python. Installing this setup over it leaves one service, which runs from the new install folder: setup stops the 0.2.0 service and moves the scheduled task to the new Python. Claude Desktop, Claude Code and the ChatGPT app or Codex CLI configurations that started the venv's `dos-win-mcp.exe attach` are connected to the new install; setup reports any it could not change, and you can connect those from the app's **Agents** page or with `dos-win-mcp clients connect <id>`.
+Version 0.2.0 was installed with pip into `%LOCALAPPDATA%\dos-win-mcp\venv`, and its service ran that venv's Python. Installing this setup over it leaves one service, which runs from the new install folder: setup runs `dos-win-mcp service restart`, which stops the 0.2.0 service and points its scheduled task at the new Python, then checks which Python the task runs. Claude Desktop, Claude Code and the ChatGPT app or Codex CLI configurations that started the venv's `dos-win-mcp.exe attach` are connected to the new install; setup reports any it could not change, and you can connect those from the app's **Agents** page or with `dos-win-mcp clients connect <id>`.
+
+If the 0.2.0 task was registered from an elevated prompt (an administrator's SSH session is elevated), only an elevated command can change it. An interactive setup then asks once for administrator rights. A silent setup that is not elevated cannot ask: it leaves 0.2.0 running as it was, does not change the agents, and exits with code 9. Run the silent install from an elevated prompt or an administrator's SSH session, or run `dos-win-mcp service restart` once from an elevated prompt afterwards.
 
 The venv is no longer used afterwards, and you can delete `%LOCALAPPDATA%\dos-win-mcp\venv`. Setup does not delete it.
 
@@ -84,6 +86,6 @@ Open **Settings > Apps**, choose **dos-win-mcp** and **Uninstall**. To uninstall
 "%LOCALAPPDATA%\Programs\dos-win-mcp\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
-Uninstall closes the tray app, stops the service, removes its scheduled task, removes the agent registrations that dos-win-mcp made, removes the tray's sign-in entry, the PATH entry and the Start menu shortcut, and deletes the install folder. If an agent still has dos-win-mcp open, it asks you to quit the agent and retry.
+Uninstall closes the tray app, stops the service, removes its scheduled task, removes the agent registrations that dos-win-mcp made, removes the tray's sign-in entry, the PATH entry and the Start menu shortcut, and deletes the install folder. If an agent still has dos-win-mcp open, it asks you to quit the agent and retry. If an agent's settings could not be cleaned up, it says so, and `%LOCALAPPDATA%\dos-win-mcp-uninstall.log` lists what to fix.
 
 It then asks whether to delete `%LOCALAPPDATA%\dos-win-mcp` with your logs, settings and recordings. The default is **No**. A silent uninstall never deletes it.
