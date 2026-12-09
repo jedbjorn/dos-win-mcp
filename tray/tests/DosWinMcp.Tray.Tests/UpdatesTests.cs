@@ -1001,6 +1001,37 @@ public sealed class UpdateServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failed_check_is_remembered_when_the_tray_starts_again()
+    {
+        var fail = false;
+        var release = new FakeRelease("0.4.0");
+        var handler = new ScriptedHandler(r => fail ? throw new HttpRequestException("offline") : release.Answer(r));
+        using (var service = Make(handler))
+        {
+            await service.CheckNowAsync();
+            fail = true;
+            _time.Advance(TimeSpan.FromHours(2));
+            await service.CheckNowAsync();
+        }
+        using (var restarted = Make(handler))
+        {
+            var now = restarted.Current;
+            Assert.Equal(Start, now.LastCheckedUtc);
+            Assert.True(now.LastCheckFailed);
+            Assert.Equal(NetFailure.Offline, now.Failure!.Failure);
+            Assert.Equal(UpdateStatus.CouldNotCheck, now.StatusAt(_time.GetUtcNow()));
+
+            fail = false;
+            _time.Advance(TimeSpan.FromHours(1));
+            await restarted.CheckNowAsync();
+            Assert.Equal(UpdateStatus.UpToDate, restarted.Current.StatusAt(_time.GetUtcNow()));
+        }
+        using var again = Make(handler);
+        Assert.False(again.Current.LastCheckFailed);
+        Assert.Equal(UpdateStatus.UpToDate, again.Current.StatusAt(_time.GetUtcNow()));
+    }
+
+    [Fact]
     public void With_checks_off_nothing_is_sent_in_48_hours()
     {
         var handler = new ScriptedHandler(new FakeRelease("0.4.1").Answer);

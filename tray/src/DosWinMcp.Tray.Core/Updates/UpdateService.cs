@@ -9,7 +9,8 @@
 //             reads the setting fresh; off means no request at all. Check now always runs.
 //   what      one HEAD to releases/latest (ReleaseFeed) through the tray's one HttpClient (TrayHttp).
 //   failures  logged ONCE until it works again; retried at the next slot. Never a dialog or a notification. A failed
-//             check never moves "last checked" (the last SUCCESSFUL check) and never claims "up to date".
+//             check never moves "last checked" (the last SUCCESSFUL check) and never claims "up to date"; its time and
+//             reason are saved, so a tray started after it says "Couldn't check" too.
 //   announce  NewVersionFound offers a version not announced yet (UpdateState.ShouldAnnounce). It is recorded as
 //             announced (tray-updates.json) only when the tray has actually shown its notification and calls
 //             MarkAnnounced; until then the next check offers it again.
@@ -185,6 +186,9 @@ public sealed class UpdateService : IDisposable
             return (tray, UpdateSourceRule.Choose(testBase, SignaturePolicy.IsSigned(tray), _log));
         }, LazyThreadSafetyMode.ExecutionAndPublication);
         _state = UpdateState.Read(statePath, _log);
+        // The most recent check, before this tray started, failed: say so until a check succeeds.
+        if (_state.LastCheckFailed)
+            _failure = FeedResult.Fail("the last check, before this tray started, failed", _state.LastFailure, _state.LastFailureStatus);
         _loop = new UpdateCheckLoop(time, SlotPolicy, RunCheckAsync, firstDelay, _log);
         ReadResult();
     }
@@ -419,6 +423,9 @@ public sealed class UpdateService : IDisposable
                 break;
             default:
                 _failure = result;
+                _state.LastFailedUtc = _time.GetUtcNow();
+                _state.LastFailure = result.Failure;
+                _state.LastFailureStatus = result.Status;
                 if (!_failureLogged)
                     _log($"update check: couldn't check ({result.Reason}); trying again at the next check, not logged again until it works");
                 _failureLogged = true;

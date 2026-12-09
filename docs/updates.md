@@ -10,7 +10,7 @@ Turn the setting off on the **Settings** page, in the **Updates** panel. With it
 
 The app considers full releases only. Pre-releases (`v0.5.0-rc.1`) are never offered.
 
-A check that fails, for example with no network, writes one line to the app's log and shows "Couldn't check" with the reason in the **Updates** panel. It opens no dialog and shows no notification. The app tries again at the next check. **Up to date** appears only when the most recent check succeeded within the last day.
+A check that fails, for example with no network, writes one line to the app's log and shows "Couldn't check" with the reason in the **Updates** panel. It opens no dialog and shows no notification. The app tries again at the next check. **Up to date** appears only when the most recent check succeeded within the last day. The app remembers a failed check when it starts again.
 
 ## What it tells you
 
@@ -66,7 +66,7 @@ Everything is under `%LOCALAPPDATA%\dos-win-mcp`:
 | Path | What |
 | --- | --- |
 | `tray.json` | The setting, `"check_for_updates": true` or `false` |
-| `tray-updates.json` | The last successful check, the latest version it found, and the version last announced |
+| `tray-updates.json` | The last successful check, the latest version it found, the version last announced, and the last failed check with its reason |
 | `updates\cache\<version>\` | The downloaded installer and `verified.json`, its recorded SHA-256 |
 | `updates\updater\` | A copy of the app that runs setup while the app's own files are replaced |
 | `updates\logs\setup-<version>-<time>.log` | Setup's log for each update |
