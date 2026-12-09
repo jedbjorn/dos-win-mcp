@@ -20,6 +20,10 @@ the app's bundled marketplace, which the app declares in ``config.toml`` as
 ``source_type = "local"``; we find them by name at run time (any plugin whose name
 contains ``computer-use``) and set ``enabled`` on them. The plugin names themselves are
 not documented, so the steps for the Settings switch are returned as well.
+
+OpenCode Desktop. It has no computer use of its own: its installed files name none, and neither
+do the pages of opencode.ai/docs that were read (checked 2026-12-09). So there is nothing to
+read or turn off: the state is ``off``, and ``on`` is refused.
 """
 
 from __future__ import annotations
@@ -214,6 +218,13 @@ def _claude_code(action: str) -> dict[str, Any]:
     return _result(True, "off", message="Claude Code has no computer use on this system.")
 
 
+def _opencode(action: str) -> dict[str, Any]:
+    if action == "on":
+        return _result(False, "off", error=NOT_SUPPORTED,
+                       message="OpenCode Desktop has no computer use of its own.")
+    return _result(True, "off", message="OpenCode Desktop has no computer use of its own.")
+
+
 def computer_use(client_id: str, action: str) -> dict[str, Any]:
     try:
         if client_id == "claude-desktop":
@@ -222,6 +233,8 @@ def computer_use(client_id: str, action: str) -> dict[str, Any]:
             return _codex(action)
         if client_id == "claude-code":
             return _claude_code(action)
+        if client_id == "opencode-desktop":
+            return _opencode(action)
         if action == "status":
             return _result(True, "unknown")
         return _result(False, "unknown", error=MANUAL_ONLY, steps=[

@@ -29,6 +29,7 @@ UNKNOWN_CLIENT = "unknown_client"
 MANUAL_ONLY = "manual_only"
 NEEDS_ADMIN = "needs_admin"
 NOT_SUPPORTED = "not_supported"
+CHECK_FAILED = "check_failed"  # could not find out whether the app is installed; nothing was changed
 
 
 class ClientError(Exception):

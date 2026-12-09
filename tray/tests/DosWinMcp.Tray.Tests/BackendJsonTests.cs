@@ -99,6 +99,17 @@ public class BackendJsonTests
     }
 
     [Fact]
+    public void Client_fields_added_after_0_3_0_default_to_what_was_true_before()
+    {
+        var before = BackendJson.Client(Obj("""{"id": "claude-desktop", "installed": true}"""));
+        Assert.True(before.NeedsRestart && before.CanConnect);
+        var now = BackendJson.Client(Obj("""{"id": "opencode-desktop", "installed": true, "needs_restart": false, "can_connect": false, "detail": "Too old."}"""));
+        Assert.False(now.NeedsRestart);
+        Assert.False(now.CanConnect);
+        Assert.Equal("Too old.", now.Detail);
+    }
+
+    [Fact]
     public void Client_name_falls_back_to_id() =>
         Assert.Equal("codex-cli", BackendJson.Client(Obj("""{"id": "codex-cli"}""")).Name);
 
@@ -122,6 +133,21 @@ public class BackendJsonTests
         Assert.True(r.RestartNeeded);
         Assert.Equal("Done.", r.Message);
         Assert.True(r.Client!.Registered);
+    }
+
+    [Fact]
+    public void ClientAction_for_OpenCode_asks_for_no_restart()
+    {
+        // What "clients connect opencode-desktop --json" prints: the two fields agree.
+        var r = BackendJson.ClientAction(Obj("""
+            {"ok": true, "client": {"id": "opencode-desktop", "name": "OpenCode Desktop", "installed": true, "registered": true,
+              "connected": false, "restart_hint": "OpenCode loads the change by itself within a few seconds. If it does not, type /reload in OpenCode.",
+              "computer_use": "off", "manual_snippet": "", "detail": "", "needs_restart": false, "can_connect": true},
+             "message": "Registered dos-win-mcp with OpenCode Desktop. OpenCode loads the change by itself within a few seconds. If it does not, type /reload in OpenCode.",
+             "restart_needed": false}
+            """));
+        Assert.False(r.RestartNeeded);
+        Assert.False(r.Client!.NeedsRestart);
     }
 
     [Fact]

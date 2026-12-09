@@ -12,7 +12,7 @@ import json
 import sys
 from typing import Any
 
-from . import CLIENT_IDS, computer_use, connect, disconnect, list_clients, uninstall
+from . import CLIENT_IDS, computer_use, connect, disconnect, list_clients, resume, suspend, uninstall
 from .presence import from_service
 from ..paths import default_port
 from .common import set_port
@@ -49,6 +49,8 @@ def _parser() -> argparse.ArgumentParser:
     use.add_argument("client", help=", ".join(CLIENT_IDS))
     use.add_argument("action", choices=("off", "on", "status"))
     command("uninstall", "remove every registration (run by the uninstaller)")
+    command("suspend", "take dos-win-mcp out of the apps that keep it open after they are quit (run by setup)")
+    command("resume", "put back what suspend took out (run by setup)")
     return parser
 
 
@@ -64,6 +66,8 @@ def _text(result: dict[str, Any]) -> str:
     if "state" in result:
         steps = "".join(f"\n- {step}" for step in result["manual_steps"])
         return f"computer use: {result['state']}. {result.get('message', '')}".rstrip() + steps
+    if "changed" in result:
+        return str(result["message"])
     if "issues" in result:
         return "\n".join(result["issues"]) or "Removed every registration."
     return str(result.get("message", ""))
@@ -89,6 +93,10 @@ def main(argv: list[str] | None = None) -> int:
         result = disconnect(options.client, presence)
     elif options.command == "computer-use":
         result = computer_use(options.client, options.action)
+    elif options.command == "suspend":
+        result = suspend()
+    elif options.command == "resume":
+        result = resume()
     else:
         result = uninstall()
     if options.json:

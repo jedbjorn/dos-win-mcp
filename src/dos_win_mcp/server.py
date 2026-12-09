@@ -92,6 +92,10 @@ async def connect(port, client_info=None):
             yield session
 
 
+# Where an app names itself on every request of MCP revision 2026-07-28, which has no handshake.
+ENVELOPE_CLIENT = "io.modelcontextprotocol/clientInfo"
+
+
 def _client_from(ctx):
     """(name, version) of the app behind a request: its handshake, the relay's stamp, or the 2026 envelope."""
     params = ctx.params if isinstance(ctx.params, Mapping) else {}
@@ -99,7 +103,12 @@ def _client_from(ctx):
         info = params.get("clientInfo")
     else:
         meta = params.get("_meta")
-        info = meta.get(CLIENT_META) if isinstance(meta, Mapping) else None
+        info = None
+        if isinstance(meta, Mapping):
+            # The relay's stamp names the app behind it; the envelope alone names whoever sent the request.
+            info = meta.get(CLIENT_META)
+            if not isinstance(info, Mapping):
+                info = meta.get(ENVELOPE_CLIENT)
         if not isinstance(info, Mapping):
             known = getattr(getattr(ctx, "session", None), "client_params", None)
             info = known.client_info.model_dump() if known is not None else None
@@ -217,7 +226,8 @@ def build_server(runtime, port=8765, control=None):
         try:
             client = _client_from(ctx)
             method = ctx.method
-            if client and runtime is None and method == "initialize":
+            if client and runtime is None and (method == "initialize" or "client" not in kept):
+                # The handshake, or without one (revision 2026-07-28) the first request that names the app.
                 kept["client"] = {"name": client[0], "version": client[1]}
                 known.set()
             if client and control is not None and method != "tools/call":  # A call is recorded as a call.

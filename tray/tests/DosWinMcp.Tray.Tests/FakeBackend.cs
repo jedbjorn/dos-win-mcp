@@ -44,9 +44,13 @@ public sealed class FakeBackend : IBackend
         return new BackendError(BackendErrorKind.Failed, code, message, "", reply);
     }
 
+    /// <summary>What Connect and Disconnect say; empty for the tray's own sentence.</summary>
+    public string ClientMessage { get; set; } = "";
+
     public static ClientInfo Client(string id, string name, bool installed = true, bool registered = false, bool connected = false,
-                                    ComputerUseState computerUse = ComputerUseState.Unknown, string snippet = "", string hint = "") =>
-        new(id, name, installed, registered, connected, hint, computerUse, snippet, "");
+                                    ComputerUseState computerUse = ComputerUseState.Unknown, string snippet = "", string hint = "",
+                                    string detail = "", bool needsRestart = true, bool canConnect = true) =>
+        new(id, name, installed, registered, connected, hint, computerUse, snippet, detail, needsRestart, canConnect);
 
     // ----- CLI -----
 
@@ -102,7 +106,9 @@ public sealed class FakeBackend : IBackend
         var index = Clients.FindIndex(c => c.Id == clientId);
         if (index < 0) return Task.FromResult(BackendResult<ClientActionResult>.Fail(BackendErrorKind.Failed, "unknown_client", "No such app."));
         Clients[index] = Clients[index] with { Registered = connect, Connected = false };
-        return Task.FromResult(BackendResult<ClientActionResult>.Success(new ClientActionResult(Clients[index], "", RestartNeeded: connect)));
+        // As the CLI: a restart is asked for only by an app that needs one to load the change.
+        return Task.FromResult(BackendResult<ClientActionResult>.Success(
+            new ClientActionResult(Clients[index], ClientMessage, RestartNeeded: connect && Clients[index].NeedsRestart)));
     }
 
     public Task<BackendResult<ComputerUseResult>> ComputerUseAsync(string clientId, ComputerUseAction action, CancellationToken cancellationToken = default)

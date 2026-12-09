@@ -10,6 +10,7 @@ import tomlkit
 
 from .claude import add_command
 from .common import SERVER_NAME, bridge_entry
+from .opencode import entry as opencode_entry
 
 
 def claude_desktop() -> str:
@@ -29,6 +30,11 @@ def codex() -> str:
     servers[SERVER_NAME] = bridge_entry()
     document["mcp_servers"] = servers
     return tomlkit.dumps(document)
+
+
+def opencode() -> str:
+    """The entry to add by hand to ``%USERPROFILE%\\.config\\opencode\\opencode.json``."""
+    return json.dumps({"mcp": {"servers": {SERVER_NAME: opencode_entry()}}}, indent=2)
 
 
 def other() -> str:

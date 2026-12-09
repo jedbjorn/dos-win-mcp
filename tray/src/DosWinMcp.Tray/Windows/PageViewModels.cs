@@ -78,7 +78,7 @@ internal sealed class AgentRowViewModel : ObservableObject
     public AgentState State => AgentRules.StateOf(_client);
     public string StateText => AgentRules.StateText(State);
     public bool IsConnected => State == AgentState.Connected;
-    public bool IsSetUp => State == AgentState.ConnectsAfterRestart;
+    public bool IsSetUp => State is AgentState.ConnectsAfterRestart or AgentState.ConnectsWhenOpen;
     public bool IsNeutral => State is AgentState.NotInstalled or AgentState.NotConnected or AgentState.Manual;
     public string Hint => AgentRules.Hint(_client);
     public string Detail => _client.Detail;

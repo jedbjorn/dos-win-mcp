@@ -3,7 +3,8 @@
 
 Every client location is a folder under ``tmp_path`` (``LOCALAPPDATA``, ``APPDATA``,
 ``CLAUDE_CONFIG_DIR``, ``CODEX_HOME``, ``HOME``) and ``PATH`` is an empty folder, so no real
-profile is read or written and no real ``claude`` or ``codex`` runs.
+profile is read or written and no real ``claude`` or ``codex`` runs. Which OpenCode desktop
+installs Windows lists is ``profile.opencode``, a list of version strings.
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ class Profile:
         self.root = root
         self.monkeypatch = monkeypatch
         self.chatgpt = False
+        self.opencode: list[str] = []
         monkeypatch.setattr(locations, "chatgpt_installed", lambda: self.chatgpt)
+        monkeypatch.setattr(locations, "opencode_desktop_versions", lambda: list(self.opencode))
         monkeypatch.setattr(locations, "codex_requirements", lambda: None)
         monkeypatch.setattr(builtin_computer_use, "_policy_values", lambda root: None)
 
@@ -36,6 +39,10 @@ class Profile:
     @property
     def codex_config(self) -> Path:
         return self.path("CODEX_HOME") / "config.toml"
+
+    @property
+    def opencode_dir(self) -> Path:
+        return locations.opencode_config_dir()
 
     @property
     def state(self) -> Path:
@@ -68,7 +75,7 @@ class Profile:
     def files_holding_registration(self) -> list[Path]:
         """Every file in the client folders and our state folder that still names us."""
         found = []
-        for key in ("LOCALAPPDATA", "APPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
+        for key in ("LOCALAPPDATA", "APPDATA", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "HOME", "USERPROFILE"):
             for file in self.path(key).rglob("*"):
                 if file.is_file() and file.name != "calls.jsonl" and b"dos_win_mcp" in file.read_bytes():
                     found.append(file)
@@ -82,6 +89,8 @@ def profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Profile:
         folder = tmp_path / key.lower()
         folder.mkdir()
         monkeypatch.setenv(key, str(folder))
+    for key in ("XDG_CONFIG_HOME", "OPENCODE_CONFIG_DIR"):  # OpenCode's folder is under the stand-in home
+        monkeypatch.delenv(key, raising=False)
     from dos_win_mcp.clients import common
 
     monkeypatch.setattr(common, "_port", None)  # The CLI's --port; each test starts on the default.

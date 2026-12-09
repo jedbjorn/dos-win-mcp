@@ -111,7 +111,9 @@ public static class BackendJson
         RestartHint: Str(o, "restart_hint"),
         ComputerUse: ComputerUse(Str(o, "computer_use")),
         ManualSnippet: Str(o, "manual_snippet"),
-        Detail: Str(o, "detail"));
+        Detail: Str(o, "detail"),
+        NeedsRestart: Bool(o, "needs_restart") ?? true,
+        CanConnect: Bool(o, "can_connect") ?? true);
 
     public static IReadOnlyList<ClientInfo> ClientList(JsonElement o) =>
         Array(o, "clients").Select(Client).Where(c => c.Id.Length > 0).ToList();

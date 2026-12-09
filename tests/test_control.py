@@ -334,6 +334,104 @@ def test_attach_passes_the_upstream_app_through_to_the_service():
     assert sent == [("call", "observe", None), ("ping", stamp), ("call", "observe", stamp)]
 
 
+def test_attach_learns_the_app_from_a_request_when_there_is_no_handshake():
+    """MCP revision 2026-07-28 has no initialize: OpenCode names itself in every request's _meta."""
+    sent = []
+
+    class Session:
+        async def call_tool(self, name, arguments, meta=None):
+            sent.append(("call", name, meta))
+
+        async def send_ping(self, meta=None):
+            sent.append(("ping", meta))
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def connect(port):
+        yield Session()
+
+    def request(method, name, version):
+        class Request:
+            params = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                                server.ENVELOPE_CLIENT: {"name": name, "version": version}}}
+
+        Request.method = method
+        return Request()
+
+    async def main():
+        relayed = server.build_server(None, 9876)
+        async with relayed.settings.lifespan(relayed):
+            async def done(ctx):
+                return None
+
+            await relayed.middleware[-1](request("server/discover", "opencode", "2.4.2"), done)
+            await relayed.middleware[-1](request("tools/list", "opencode", "2.4.2"), done)
+            await asyncio.sleep(0.05)
+            await relayed.call_tool("observe", {})
+
+    with patch.object(server, "connect", connect):
+        asyncio.run(main())
+    stamp = {control.CLIENT_META: {"name": "opencode", "version": "2.4.2"}}
+    assert sent == [("ping", stamp), ("call", "observe", stamp)]
+
+
+def test_the_service_names_an_app_by_its_request_envelope_but_the_relay_stamp_wins(state):
+    runtime = FakeRuntime()
+    ctl = Control(PORT, runtime)
+    mcp = server.build_server(runtime, PORT, ctl)
+    envelope = {server.ENVELOPE_CLIENT: {"name": "opencode", "version": "2.4.2"}}
+
+    class Direct:  # An app that speaks the 2026-07-28 revision straight to /mcp.
+        method = "tools/list"
+        params = {"_meta": envelope}
+
+    class Relayed:  # The relay's own request, stamped with the app behind it.
+        method = "tools/call"
+        params = {"name": "observe", "arguments": {}, "_meta": {
+            server.ENVELOPE_CLIENT: {"name": "dos-win-mcp-attach", "version": "0"},
+            control.CLIENT_META: {"name": "claude-ai", "version": "1.5"}}}
+
+    async def nothing(ctx):
+        return None
+
+    async def call(ctx):
+        return await mcp.call_tool("observe", {})
+
+    asyncio.run(mcp.middleware[-1](Direct(), nothing))
+    assert [(entry["client"], entry["client_version"]) for entry in ctl.sessions()] == [("opencode", "2.4.2")]
+    asyncio.run(mcp.middleware[-1](Relayed(), call))
+    assert ctl.activity()["events"][-1]["client"] == "claude-ai"
+    assert {entry["client"] for entry in ctl.sessions()} == {"opencode", "claude-ai"}
+
+
+def test_an_app_that_speaks_revision_2026_07_28_to_mcp_is_named_without_a_handshake(state):
+    """Through the SDK itself: no initialize, the app's name in every request's _meta."""
+    runtime = FakeRuntime()
+    ctl = Control(PORT, runtime)
+    app = server.http_app(server.build_server(runtime, PORT, ctl))
+    meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            server.ENVELOPE_CLIENT: {"name": "opencode", "version": "2.9.9"},
+            "io.modelcontextprotocol/clientCapabilities": {}}
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+               "MCP-Protocol-Version": "2026-07-28"}
+
+    def post(http, method, **params):
+        named = {"Mcp-Name": params["name"]} if "name" in params else {}
+        answer = http.post("/mcp", headers={**headers, "Mcp-Method": method, **named}, json={
+            "jsonrpc": "2.0", "id": 1, "method": method, "params": {**params, "_meta": meta}})
+        assert answer.status_code == 200, answer.text
+        return answer.json()["result"]
+
+    with TestClient(app, base_url=BASE) as http:
+        assert "2026-07-28" in post(http, "server/discover")["supportedVersions"]
+        assert [(entry["client"], entry["client_version"], entry["last_call_at"]) for entry in ctl.sessions()] == [
+            ("opencode", "2.9.9", None)]
+        post(http, "tools/call", name="observe", arguments={})
+    assert ctl.activity()["events"][-1]["client"] == "opencode"
+    assert ctl.sessions()[0]["last_call_at"]
+
+
 def test_without_the_sdks_middleware_the_service_starts_and_records_unknown(state, monkeypatch, capsys):
     """The SDK marks MCPServer.middleware provisional: if it goes or changes shape, nothing else breaks."""
 
@@ -443,3 +541,83 @@ def test_status_reports_an_active_recording(state, tmp_path):
         assert ctl.status()["recording"] is True
     finally:
         runtime.close()
+
+
+def test_a_real_relay_on_stdio_names_the_app_to_a_real_service(state):
+    """The whole path OpenCode uses: a relay process on stdio in front of the service over HTTP.
+
+    Nothing is stubbed between them. Revision 2026-07-28 first, as OpenCode speaks it (no initialize,
+    the name in every request), then the older handshake, as Claude speaks it.
+    """
+    import os
+    import socket
+    import subprocess
+    import sys
+    import threading
+    import time
+
+    import uvicorn
+
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    runtime = FakeRuntime()
+    ctl = Control(port, runtime)
+    service = uvicorn.Server(uvicorn.Config(server.http_app(server.build_server(runtime, port, ctl)),
+                                            host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=service.run, daemon=True)
+    thread.start()
+    source = str(Path(server.__file__).parents[1])
+    envelope = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {},
+                server.ENVELOPE_CLIENT: {"name": "opencode", "version": "2.9.9"}}
+
+    def relay(messages):
+        """Each request's reply, from a relay started for these messages alone."""
+        process = subprocess.Popen(
+            [sys.executable, "-B", "-c",
+             (f"import sys; sys.path.insert(0, {source!r}); from dos_win_mcp import server; "
+              f"server.build_server(None, {port}).run('stdio')")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ))
+        try:
+            replies = []
+            for message in messages:
+                process.stdin.write(json.dumps(message) + "\n")
+                process.stdin.flush()
+                if "id" in message:
+                    replies.append(json.loads(process.stdout.readline()))
+            return replies
+        finally:
+            process.stdin.close()
+            process.wait(timeout=20)
+
+    def request(number, method, **params):
+        return {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
+
+    try:
+        for _ in range(200):
+            if service.started:
+                break
+            time.sleep(0.05)
+        assert service.started
+        replies = relay([request(1, "server/discover", _meta=envelope), request(2, "tools/list", _meta=envelope),
+                         request(3, "tools/call", name="observe", arguments={}, _meta=envelope)])
+        assert all("result" in reply for reply in replies), replies
+        assert "2026-07-28" in replies[0]["result"]["supportedVersions"]
+        assert "observe" in [tool["name"] for tool in replies[1]["result"]["tools"]]
+        assert [(entry["client"], entry["client_version"], bool(entry["last_call_at"])) for entry in ctl.sessions()] == [
+            ("opencode", "2.9.9", True)]
+        assert [event["client"] for event in ctl.activity()["events"]] == ["opencode"]
+
+        replies = relay([
+            request(0, "initialize", protocolVersion="2025-06-18", capabilities={},
+                    clientInfo={"name": "claude-ai", "version": "1.5"}),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            request(1, "tools/call", name="observe", arguments={})])
+        assert all("result" in reply for reply in replies), replies
+        assert ctl.activity()["events"][-1]["client"] == "claude-ai"
+        assert {entry["client"] for entry in ctl.sessions()} == {"opencode", "claude-ai"}
+        assert runtime.calls == 2
+    finally:
+        service.should_exit = True
+        thread.join(timeout=20)
