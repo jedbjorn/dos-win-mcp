@@ -5,7 +5,7 @@
 | Where | What |
 | --- | --- |
 | `%LOCALAPPDATA%\Programs\dos-win-mcp` | The app: `python\` (private Python and the package), `tray\` (the tray app), `bin\dos-win-mcp.cmd` |
-| `%LOCALAPPDATA%\dos-win-mcp` | Logs, settings, recordings and `install.json`. Kept across upgrades and, unless you choose otherwise, uninstalls |
+| `%LOCALAPPDATA%\dos-win-mcp` | Logs, settings, recordings, `install.json` and the app's update downloads (`updates\`). Kept across upgrades and, unless you choose otherwise, uninstalls; `updates\` goes at every uninstall |
 | Task Scheduler | The service, `dos-win-mcp-<your SID>-8765`, which runs in your desktop session |
 
 Download `dos-win-mcp-setup.exe` from the project's GitHub releases. A release's installer, its uninstaller and its tray app are signed by **AnJ Arch-Tech LLC** (Explorer: right-click the file > **Properties** > **Digital Signatures**), and the release's `SHA256SUMS.txt` lists the installer's SHA-256 (`Get-FileHash .\dos-win-mcp-setup.exe`). Builds from pull requests are unsigned.
@@ -66,7 +66,9 @@ Two more switches are for testing: `/PORT=<n>` runs the service on another port 
 
 ## Upgrade
 
-Run the newer `dos-win-mcp-setup.exe`, interactively or with the same silent command line. Setup closes the tray app, stops the service, replaces the files and starts the service again. It keeps your mode, options and port unless you pass `/MODE` or `/TASKS`.
+In user mode the app checks for a newer release, and **Update** on its **Settings** page downloads, checks and runs the newer setup for you. [Updates](updates.md) describes when it checks, what it verifies and what it sends.
+
+To upgrade by hand, run the newer `dos-win-mcp-setup.exe`, interactively or with the same silent command line. Setup closes the tray app, stops the service, replaces the files and starts the service again. It keeps your mode, options and port unless you pass `/MODE` or `/TASKS`.
 
 An agent that is connected to dos-win-mcp keeps a copy of its Python open, so setup cannot replace the files. Setup then stops with a message (exit code 7) and changes nothing: quit Claude, ChatGPT or the other agent and run setup again.
 
@@ -99,7 +101,7 @@ Open **Settings > Apps**, choose **dos-win-mcp** and **Uninstall**. To uninstall
 "%LOCALAPPDATA%\Programs\dos-win-mcp\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
-Uninstall closes the tray app, stops the service, removes its scheduled task, removes the agent registrations that dos-win-mcp made, removes the tray's sign-in entry, the PATH entry and the Start menu shortcut, and deletes the install folder. It takes dos-win-mcp out of OpenCode's settings first and waits for OpenCode to close it, as an upgrade does. If another agent still has dos-win-mcp open, it asks you to quit the agent and retry. If you cancel there, or answer No when it asks whether to remove dos-win-mcp, the service starts again if it was running and OpenCode's entry goes back. If an agent's settings could not be cleaned up, it says so, and `%LOCALAPPDATA%\dos-win-mcp-uninstall.log` lists what to fix.
+Uninstall closes the tray app, stops the service, removes its scheduled task, removes the agent registrations that dos-win-mcp made, removes the tray's sign-in entry, the PATH entry and the Start menu shortcut, and deletes the install folder and the app's update downloads in `%LOCALAPPDATA%\dos-win-mcp\updates`. It takes dos-win-mcp out of OpenCode's settings first and waits for OpenCode to close it, as an upgrade does. If another agent still has dos-win-mcp open, it asks you to quit the agent and retry. If you cancel there, or answer No when it asks whether to remove dos-win-mcp, the service starts again if it was running and OpenCode's entry goes back. If an agent's settings could not be cleaned up, it says so, and `%LOCALAPPDATA%\dos-win-mcp-uninstall.log` lists what to fix.
 
 A task registered from an elevated prompt can only be deleted by an elevated command. An interactive uninstall then asks once for administrator rights, and deletes nothing if they are given for another account. A silent uninstall that is not elevated cannot ask: it leaves the task and reports it. Run the silent uninstall from an elevated prompt or an administrator's SSH session, or run `dos-win-mcp service remove` from an elevated prompt first.
 

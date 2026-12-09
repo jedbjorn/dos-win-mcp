@@ -104,6 +104,8 @@ You need Windows with a signed-in, unlocked desktop. dos-win-mcp drives the wind
 
 A quiet mode installs only the service, which starts at every sign-in, for test VMs and other unattended machines. [Installing](docs/install.md) covers both modes, silent installs, exit codes, upgrades and uninstalling.
 
+The app checks GitHub once a day for a newer release and tells you when there is one; **Update** on its **Settings** page installs it. [Updates](docs/updates.md) covers what it checks and sends, and how to turn the checks off.
+
 ### Connect from another machine over SSH
 
 On the machine that runs your agent, configure the MCP client to start SSH over stdio. Use the same Windows account for SSH as for the desktop session, and set up SSH keys so the connection needs no password.
@@ -180,7 +182,7 @@ dos-win-mcp gives an agent your desktop and your Windows account. Read this befo
 - **Never expose the port beyond loopback.** Do not forward 8765 with a port proxy, a firewall rule or a tunnel bound to another address. To use dos-win-mcp from another machine, run `dos-win-mcp attach` over SSH, or bind an SSH tunnel to `127.0.0.1` on your side.
 - **The control interface needs a token.** The app reads activity and pauses, cancels or shuts down the service through a control interface on the same port. It needs a token from a file that only your account can read, and refuses any request from a web page and any request for another host name.
 - **You can pause and stop it.** In the app, **Pause agents** refuses new tool calls without sending anything to Windows. It does not stop a call already running; **Stop current action** does.
-- **What it keeps.** The service keeps the last 200 calls in memory for the Activity page. Their summaries never contain text an agent typed, keys, script code, script arguments or images. Logs, settings and recordings stay in `%LOCALAPPDATA%\dos-win-mcp`. The service, the relay and the app make no network connections of their own beyond `127.0.0.1`. Screenshots and window text that the agent reads go to your agent's model provider.
+- **What it keeps.** The service keeps the last 200 calls in memory for the Activity page. Their summaries never contain text an agent typed, keys, script code, script arguments or images. Logs, settings and recordings stay in `%LOCALAPPDATA%\dos-win-mcp`. The service and the relay make no network connections of their own beyond `127.0.0.1`. The app also asks GitHub once a day whether a newer release exists, sending nothing about you or the machine, and downloads one only when you click **Update**; [Updates](docs/updates.md) lists the hosts and how to turn the check off. Screenshots and window text that the agent reads go to your agent's model provider.
 - **Another program can take the port first.** If something else listens on 8765, `service start` fails with `port_in_use`, and an agent that connects before the service is up would reach that program instead.
 
 The intended setup is a single-user development VM or a machine where you are the only user. [SECURITY.md](SECURITY.md) has the trust boundary and how to report a vulnerability.
@@ -208,6 +210,7 @@ Known gaps:
 | Document | What it covers |
 | --- | --- |
 | [docs/install.md](docs/install.md) | The installer: modes, silent installs, exit codes, upgrading and uninstalling |
+| [docs/updates.md](docs/updates.md) | The app's update checks, the Update button, what they send and where the files go |
 | [docs/usage.md](docs/usage.md) | Setup over SSH, the service commands, HTTP tunnels, `observe` and `act`, scripts, recordings and the fixture |
 | [src/dos_win_mcp/reference.md](src/dos_win_mcp/reference.md) | The Python API that scripts use, also served as `winmcp://reference/api` |
 | [docs/control.md](docs/control.md) | The control interface the app uses |
