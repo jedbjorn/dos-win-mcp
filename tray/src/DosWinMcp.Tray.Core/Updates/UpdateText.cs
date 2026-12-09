@@ -38,7 +38,6 @@ public static class UpdateText
         InstallProblem.BadSignature => TrayStrings.UpdateProblem_BadSignature,
         InstallProblem.WrongSigner => TrayStrings.UpdateProblem_WrongSigner,
         InstallProblem.DiskError => TrayStrings.UpdateProblem_DiskError,
-        InstallProblem.NotOffered => TrayStrings.UpdateProblem_NotOffered,
         InstallProblem.Cancelled => TrayStrings.UpdateProblem_Cancelled,
         _ => TrayStrings.UpdateProblem_Unexpected,
     };

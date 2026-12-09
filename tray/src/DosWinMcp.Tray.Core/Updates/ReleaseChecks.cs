@@ -70,9 +70,6 @@ public enum InstallProblem
     /// <summary>The download could not be saved (disk full, a locked file).</summary>
     DiskError,
 
-    /// <summary>This tray is not a setup install in user mode: it offers the release page, not Update.</summary>
-    NotOffered,
-
     /// <summary>The updater copy could not be prepared or started.</summary>
     UpdaterFailed,
 

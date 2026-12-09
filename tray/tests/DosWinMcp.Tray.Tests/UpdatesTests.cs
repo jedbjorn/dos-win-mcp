@@ -965,6 +965,25 @@ public sealed class SelfUpdateApplyTests : IDisposable
     }
 
     [Fact]
+    public void Clean_up_keeps_only_the_newest_setup_logs()
+    {
+        Directory.CreateDirectory(_paths.LogsDir);
+        for (var i = 0; i < 8; i++)
+        {
+            var log = Path.Combine(_paths.LogsDir, $"setup-0.4.{i}-20261209-09000{i}.log");
+            File.WriteAllText(log, "log");
+            File.SetLastWriteTimeUtc(log, Now.UtcDateTime.AddMinutes(i));
+        }
+        File.WriteAllText(Path.Combine(_paths.LogsDir, "other.txt"), "kept");
+        UpdateCache.CleanUp(_paths, U.V("0.4.1"));
+        var left = Directory.EnumerateFiles(_paths.LogsDir).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(UpdateCache.KeepSetupLogs + 1, left.Count);
+        Assert.Contains("other.txt", left);
+        Assert.Contains("setup-0.4.7-20261209-090007.log", left);
+        Assert.DoesNotContain("setup-0.4.2-20261209-090002.log", left);
+    }
+
+    [Fact]
     public void Clean_up_removes_the_updater_and_old_downloads_and_keeps_a_newer_one()
     {
         Directory.CreateDirectory(Path.Combine(_paths.UpdaterDir, "x"));

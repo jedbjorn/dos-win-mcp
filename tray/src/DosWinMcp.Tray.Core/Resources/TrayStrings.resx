@@ -230,7 +230,6 @@
   <data name="UpdateProblem_BadSignature" xml:space="preserve"><value>the installer's signature isn't valid</value></data>
   <data name="UpdateProblem_WrongSigner" xml:space="preserve"><value>the installer isn't signed by AnJ Arch-Tech LLC</value></data>
   <data name="UpdateProblem_DiskError" xml:space="preserve"><value>the download couldn't be saved on this PC</value></data>
-  <data name="UpdateProblem_NotOffered" xml:space="preserve"><value>this copy doesn't update itself</value></data>
   <data name="UpdateProblem_Cancelled" xml:space="preserve"><value>it was cancelled</value></data>
   <data name="UpdateProblem_Unexpected" xml:space="preserve"><value>something unexpected happened</value></data>
   <data name="UpdateNet_Offline" xml:space="preserve"><value>couldn't reach GitHub</value></data>

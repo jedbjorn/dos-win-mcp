@@ -463,8 +463,6 @@ public static class TrayStrings
 
     public static string UpdateProblem_DiskError => Get(nameof(UpdateProblem_DiskError));
 
-    public static string UpdateProblem_NotOffered => Get(nameof(UpdateProblem_NotOffered));
-
     public static string UpdateProblem_Cancelled => Get(nameof(UpdateProblem_Cancelled));
 
     public static string UpdateProblem_Unexpected => Get(nameof(UpdateProblem_Unexpected));

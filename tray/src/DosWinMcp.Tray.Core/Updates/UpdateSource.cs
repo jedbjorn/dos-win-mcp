@@ -60,9 +60,6 @@ public sealed class UpdateSource
     public static IReadOnlyList<string> ReleaseAssetHosts { get; } =
         ["release-assets.githubusercontent.com", "objects.githubusercontent.com"];
 
-    /// <summary>Every host the tray may contact, for the docs and an allowlist.</summary>
-    public static IReadOnlyList<string> AllHosts { get; } = [GitHub, GitHubApi, .. ReleaseAssetHosts];
-
     /// <summary>GitHub's releases: the source of every signed tray.</summary>
     public static UpdateSource GitHubReleases { get; } = new(null);
 

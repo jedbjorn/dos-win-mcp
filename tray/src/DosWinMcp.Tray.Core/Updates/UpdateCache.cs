@@ -55,6 +55,9 @@ public static class UpdateCache
 {
     public const string VerifiedFileName = "verified.json";
 
+    /// <summary>How many of setup's logs (updates\logs\setup-*.log) clean-up keeps: the newest.</summary>
+    public const int KeepSetupLogs = 5;
+
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     /// <summary><c>cache\&lt;version&gt;</c>.</summary>
@@ -130,9 +133,10 @@ public static class UpdateCache
     }
 
     /// <summary>
-    /// After an update, or at any start: removes the updater copy, and every cached version that is not newer than the
-    /// running <paramref name="installed"/> (a newer one stays, so a failed update is not downloaded again). Best effort:
-    /// a folder still in use stays until the next time. Returns what it removed, for the log.
+    /// After an update, or at any start: removes the updater copy, every cached version that is not newer than the
+    /// running <paramref name="installed"/> (a newer one stays, so a failed update is not downloaded again), and all but
+    /// the newest <see cref="KeepSetupLogs"/> of setup's logs. Best effort: a file or folder still in use stays until the
+    /// next time. Returns what it removed, for the log.
     /// </summary>
     public static IReadOnlyList<string> CleanUp(UpdatePaths paths, ReleaseVersion? installed, Action<string>? log = null)
     {
@@ -153,6 +157,31 @@ public static class UpdateCache
             {
                 log?.Invoke("cache: could not list " + paths.CacheRoot + ": " + ex.Message);
             }
+        }
+        try
+        {
+            if (Directory.Exists(paths.LogsDir))
+            {
+                var old = new DirectoryInfo(paths.LogsDir).EnumerateFiles("setup-*.log")
+                    .OrderByDescending(f => f.LastWriteTimeUtc).ThenByDescending(f => f.Name, StringComparer.Ordinal)
+                    .Skip(KeepSetupLogs);
+                foreach (var file in old)
+                {
+                    try
+                    {
+                        file.Delete();
+                        removed.Add(file.FullName);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        log?.Invoke($"cache: {file.FullName} stays for now: {ex.Message}");
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log?.Invoke("cache: could not list " + paths.LogsDir + ": " + ex.Message);
         }
         return removed;
     }

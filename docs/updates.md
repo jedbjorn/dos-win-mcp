@@ -72,4 +72,4 @@ Everything is under `%LOCALAPPDATA%\dos-win-mcp`:
 | `updates\logs\setup-<version>-<time>.log` | Setup's log for each update |
 | `tray.log` | The app's log: checks, downloads, refusals and the updater's lines |
 
-The app removes the updater copy and the installers of versions that are not newer than itself two minutes after it starts. Uninstalling dos-win-mcp removes the `updates` folder, also when you keep the rest of `%LOCALAPPDATA%\dos-win-mcp`.
+The app removes the updater copy, the installers of versions that are not newer than itself, and all but the newest five setup logs two minutes after it starts. Uninstalling dos-win-mcp removes the `updates` folder, also when you keep the rest of `%LOCALAPPDATA%\dos-win-mcp`.
