@@ -360,6 +360,56 @@ public class ReleaseChecksTests
     }
 }
 
+public class SignatureRulesTests
+{
+    /// <summary>A minimal PE32+ header whose security directory is (<paramref name="address"/>, <paramref name="size"/>).</summary>
+    private static byte[] Pe(uint address, uint size, ushort magic = 0x20b, uint directories = 16)
+    {
+        var bytes = new byte[0x80 + 24 + 240];
+        bytes[0] = (byte)'M';
+        bytes[1] = (byte)'Z';
+        BitConverter.GetBytes(0x80).CopyTo(bytes, 0x3C);
+        "PE\0\0"u8.ToArray().CopyTo(bytes, 0x80);
+        BitConverter.GetBytes((ushort)240).CopyTo(bytes, 0x80 + 20);
+        var optional = 0x80 + 24;
+        BitConverter.GetBytes(magic).CopyTo(bytes, optional);
+        BitConverter.GetBytes(directories).CopyTo(bytes, optional + 108);
+        BitConverter.GetBytes(address).CopyTo(bytes, optional + 112 + 4 * 8);
+        BitConverter.GetBytes(size).CopyTo(bytes, optional + 112 + 4 * 8 + 4);
+        return bytes;
+    }
+
+    private static bool Has(byte[] bytes) => SignatureRules.HasSecurityDirectory(new MemoryStream(bytes));
+
+    [Fact]
+    public void The_security_directory_says_whether_a_PE_file_carries_a_signature()
+    {
+        Assert.True(Has(Pe(0x1000, 0x2000)));
+        Assert.False(Has(Pe(0, 0)));
+        Assert.False(Has(Pe(0x1000, 0x2000, directories: 4)));
+        Assert.False(Has(Pe(0x1000, 0x2000, magic: 0x999)));
+        Assert.False(Has("not a PE file at all"u8.ToArray()));
+        Assert.False(Has([]));
+    }
+
+    [Fact]
+    public void Unsigned_needs_both_WinVerifyTrust_and_the_file_to_say_so()
+    {
+        const int none = SignatureRules.TrustENoSignature;
+        Assert.Equal(SignatureStatus.Unsigned, SignatureRules.Classify(none, none, false, null).Status);
+        Assert.Equal(SignatureStatus.Unsigned, SignatureRules.Classify(SignatureRules.TrustESubjectFormUnknown, 0, false, null).Status);
+        Assert.Equal(SignatureStatus.Unsigned, SignatureRules.Classify(SignatureRules.TrustEProviderUnknown, 0, false, null).Status);
+        // A signature WinVerifyTrust cannot use is Invalid: it counts as signed, and the strict rules apply.
+        Assert.Equal(SignatureStatus.Invalid, SignatureRules.Classify(SignatureRules.TrustESubjectFormUnknown, 0, true, null).Status);
+        Assert.Equal(SignatureStatus.Invalid, SignatureRules.Classify(none, none, false, SignaturePolicy.Signer).Status);
+        Assert.True(SignaturePolicy.IsSigned(SignatureRules.Classify(SignatureRules.TrustEProviderUnknown, 0, true, null)));
+        // TRUST_E_NOSIGNATURE with another last error: a signature is there but unreadable.
+        Assert.Equal(SignatureStatus.Invalid, SignatureRules.Classify(none, 5, false, null).Status);
+        Assert.Equal(SignatureStatus.Invalid, SignatureRules.Classify(unchecked((int)0x80096010), 0, true, "x").Status);
+        Assert.Equal(new SignatureInfo(SignatureStatus.Valid, "AnJ Arch-Tech LLC", "valid"), SignatureRules.Classify(0, 0, true, "AnJ Arch-Tech LLC"));
+    }
+}
+
 public sealed class UpdateCheckLoopTests
 {
     private static readonly DateTimeOffset Start = new(2026, 12, 9, 8, 0, 0, TimeSpan.Zero);

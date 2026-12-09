@@ -6,8 +6,9 @@
 // cache-only check would call a release's own setup invalid on a PC that has not seen that root. The signer's name is
 // the leaf certificate's simple name (its CN), as packaging/windows/verify-signatures.ps1 reads it.
 //
-//   Unsigned  the file has no signature (TRUST_E_NOSIGNATURE with a "no signature" last error, or a file type that
-//             cannot carry one)
+//   Unsigned  WinVerifyTrust finds no signature (TRUST_E_NOSIGNATURE with a "no signature" last error, or a file type
+//             it cannot read) AND the file carries none: no PE security directory and no signer certificate
+//             (SignatureRules.Classify)
 //   Valid     WinVerifyTrust returned 0
 //   Invalid   anything else: a signature is present and does not verify (tampered, untrusted root, expired without a
 //             timestamp), or the file could not be read
@@ -26,9 +27,6 @@ internal sealed class Authenticode : IAuthenticode
     private const uint WTD_CHOICE_FILE = 1;
     private const uint WTD_STATEACTION_VERIFY = 1;
     private const uint WTD_STATEACTION_CLOSE = 2;
-    private const int TRUST_E_NOSIGNATURE = unchecked((int)0x800B0100);
-    private const int TRUST_E_SUBJECT_FORM_UNKNOWN = unchecked((int)0x800B0003);
-    private const int TRUST_E_PROVIDER_UNKNOWN = unchecked((int)0x800B0001);
     private static readonly Guid GenericVerifyV2 = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
 
     public SignatureInfo Inspect(string path)
@@ -68,13 +66,21 @@ internal sealed class Authenticode : IAuthenticode
             Marshal.FreeHGlobal(pathPtr);
         }
 
-        if (result is TRUST_E_SUBJECT_FORM_UNKNOWN or TRUST_E_PROVIDER_UNKNOWN
-            || (result == TRUST_E_NOSIGNATURE && lastError is TRUST_E_NOSIGNATURE or TRUST_E_SUBJECT_FORM_UNKNOWN or TRUST_E_PROVIDER_UNKNOWN))
-            return new SignatureInfo(SignatureStatus.Unsigned, null, "not signed");
-        var signer = SignerOf(path);
-        return result == 0
-            ? new SignatureInfo(SignatureStatus.Valid, signer, "valid")
-            : new SignatureInfo(SignatureStatus.Invalid, signer, $"WinVerifyTrust 0x{result:X8}");
+        return SignatureRules.Classify(result, lastError, HasSecurityDirectory(path), SignerOf(path));
+    }
+
+    /// <summary>The file is a PE file with a signature embedded; true (the strict answer) when it cannot be read.</summary>
+    private static bool HasSecurityDirectory(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return SignatureRules.HasSecurityDirectory(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>The leaf certificate's simple name (CN), or null.</summary>
@@ -88,7 +94,7 @@ internal sealed class Authenticode : IAuthenticode
             var name = cert.GetNameInfo(X509NameType.SimpleName, forIssuer: false);
             return string.IsNullOrWhiteSpace(name) ? null : name;
         }
-        catch (CryptographicException)
+        catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
         {
             return null;
         }
