@@ -1,5 +1,7 @@
 // dos-win-mcp's own (the shape follows rst-c's TraySettings: read tolerant, written whole through a temporary file):
 // the tray's settings file, %LOCALAPPDATA%\dos-win-mcp\tray.json, and the installer's install record.
+// tray.json: {"theme": "system", "first_run_done": true, "check_for_updates": true, "port": 8765}; a missing
+// check_for_updates is on (the default), so only an explicit false turns the automatic checks off.
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,6 +16,9 @@ public sealed record TraySettings
 
     /// <summary>The window has opened once (the first-run Agents rule has been applied).</summary>
     public bool FirstRunDone { get; init; }
+
+    /// <summary>"Check for updates automatically": on by default. Off, the tray contacts nothing unless the user asks.</summary>
+    public bool CheckForUpdates { get; init; } = true;
 
     /// <summary>
     /// The service's port for a pip install on another port (no UI sets it). An installed copy uses the install record's
@@ -51,6 +56,7 @@ public sealed record TraySettings
                 _ => TrayThemeChoice.System,
             },
             FirstRunDone = BackendJson.Bool(json, "first_run_done") ?? false,
+            CheckForUpdates = BackendJson.Bool(json, "check_for_updates") ?? true,
             Port = BackendJson.Int(json, "port"),
         };
     }
@@ -61,6 +67,7 @@ public sealed record TraySettings
         {
             ["theme"] = Theme.ToString().ToLowerInvariant(),
             ["first_run_done"] = FirstRunDone,
+            ["check_for_updates"] = CheckForUpdates,
         };
         if (Port is { } port) o["port"] = port;
         return o.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -89,9 +96,10 @@ public sealed record TraySettings
 /// <summary>
 /// <c>%LOCALAPPDATA%\dos-win-mcp\install.json</c>, written by the installer:
 /// <c>{"mode": "quiet"|"user", "version": "...", "app": "&lt;install folder&gt;", "port": 8765}</c>. Absent for a pip
-/// install. <see cref="Python"/> is <c>&lt;app&gt;\python\python.exe</c>; <see cref="Port"/> is the installed service's port.
+/// install. <see cref="Python"/> is <c>&lt;app&gt;\python\python.exe</c>; <see cref="Port"/> is the installed service's port;
+/// <see cref="App"/> is the install folder (the updates decide from it whether this tray is the installed one).
 /// </summary>
-public sealed record InstallRecord(string Mode, string Version, string? Python, int? Port = null)
+public sealed record InstallRecord(string Mode, string Version, string? Python, int? Port = null, string? App = null)
 {
     /// <summary>
     /// The service's port: the install record's, else (a pip install) tray.json's <c>port</c>, else 8765. The tray and
@@ -120,6 +128,7 @@ public sealed record InstallRecord(string Mode, string Version, string? Python, 
         if (BackendJson.ParseObject(text) is not { } o) return null;
         var app = BackendJson.Str(o, "app");
         var python = app.Length > 0 ? CliLocator.Join(app, "python", "python.exe") : null;
-        return new InstallRecord(BackendJson.Str(o, "mode"), BackendJson.Str(o, "version"), python, BackendJson.Int(o, "port"));
+        return new InstallRecord(BackendJson.Str(o, "mode"), BackendJson.Str(o, "version"), python, BackendJson.Int(o, "port"),
+            app.Length > 0 ? app : null);
     }
 }
