@@ -30,6 +30,16 @@ public static class TrayPaths
     public static string UpdateStateFile => Path.Combine(StateDir, "tray-updates.json");
 
     /// <summary>
+    /// The same, while DOS_WIN_MCP_UPDATE_BASE is set (honoured or not): what a test server announced never stands for
+    /// GitHub's releases once the variable is gone.
+    /// </summary>
+    public static string UpdateTestStateFile => Path.Combine(StateDir, "tray-updates-test.json");
+
+    /// <summary>The update state file for a tray that sees <paramref name="testBase"/> in DOS_WIN_MCP_UPDATE_BASE.</summary>
+    public static string UpdateStateFileFor(string? testBase) =>
+        string.IsNullOrWhiteSpace(testBase) ? UpdateStateFile : UpdateTestStateFile;
+
+    /// <summary>
     /// <c>%LOCALAPPDATA%\dos-win-mcp\updates</c>: the download cache, the updater copy, setup's logs and the updater's
     /// result (UpdatePaths). Setup's uninstall removes it, also when the rest of the folder is kept.
     /// </summary>

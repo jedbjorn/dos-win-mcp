@@ -321,15 +321,16 @@ internal sealed class TrayHost : ITrayHost, IDisposable
         var method = UpdateRules.MethodFor(InstallRecord.Read(TrayPaths.InstallRecordFile), exe);
         var paths = new UpdatePaths(TrayPaths.UpdatesDir);
         var authenticode = new Authenticode();
+        var testBase = Environment.GetEnvironmentVariable(UpdateSource.TestBaseVariable);
         _http = TrayHttp.CreateClient();
         _updates = new UpdateService(
             _http,
             () => authenticode.Inspect(exe),
-            Environment.GetEnvironmentVariable(UpdateSource.TestBaseVariable),
+            testBase,
             authenticode,
             new SelfUpdater(AppContext.BaseDirectory, paths.UpdaterDir, Environment.ProcessId, Info),
             paths,
-            TrayPaths.UpdateStateFile,
+            TrayPaths.UpdateStateFileFor(testBase),
             installed,
             method,
             automaticChecksOn: () => _settings.CheckForUpdates,

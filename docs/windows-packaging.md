@@ -84,7 +84,7 @@ Setup's `[UninstallDelete]` removes `%LOCALAPPDATA%\dos-win-mcp\updates`, also w
 
 ### Test updates without GitHub
 
-An **unsigned** tray, such as a pull request's build, reads the environment variable `DOS_WIN_MCP_UPDATE_BASE`. Set to a base URL (`http://` or `https://`, no query), it replaces `github.com`, `api.github.com` and the download hosts: every request goes to that origin and under that path, and redirects are followed only within it. A signed tray ignores the variable and logs `DOS_WIN_MCP_UPDATE_BASE is set but ignored: this tray is signed`. The tray logs the source it uses on its first check (`update source: ...`).
+An **unsigned** tray, such as a pull request's build, reads the environment variable `DOS_WIN_MCP_UPDATE_BASE`. Set to a base URL (`http://` or `https://`, no query), it replaces `github.com`, `api.github.com` and the download hosts: every request goes to that origin and under that path, and redirects are followed only within it. A signed tray ignores the variable and logs `DOS_WIN_MCP_UPDATE_BASE is set but ignored: this tray is signed`. The tray logs the source it uses on its first check (`update source: ...`). While the variable is set, honoured or not, the tray keeps its update state in `tray-updates-test.json` instead of `tray-updates.json`, so a version the fake announced is never taken for GitHub's once the variable is gone.
 
 The fake must answer, for a release `v<version>`:
 
@@ -110,7 +110,7 @@ To test an update you need an installed, unsigned build and a newer unsigned ins
 3. Set the variable for your account, so that every tray sees it: the one at sign-in (the Run value), the one setup starts and the one the updater starts. `setx DOS_WIN_MCP_UPDATE_BASE http://127.0.0.1:8780` writes it to `HKCU\Environment`; sign out and in so that Explorer, and everything it starts, has it. Remove it afterwards with `reg delete HKCU\Environment /v DOS_WIN_MCP_UPDATE_BASE /f`.
 4. Open the app, click **Check now** on **Settings**, then **Update**.
 
-Look at `%LOCALAPPDATA%\dos-win-mcp\tray.log` (the tray's and the updater's lines), `tray-updates.json`, `updates\cache\<version>\verified.json`, `updates\logs\setup-*.log` and `updates\result.json` (gone once the new tray has read it). The schedule cannot be shortened: the first automatic check comes 2 to 10 minutes after the tray starts.
+Look at `%LOCALAPPDATA%\dos-win-mcp\tray.log` (the tray's and the updater's lines), `tray-updates-test.json`, `updates\cache\<version>\verified.json`, `updates\logs\setup-*.log` and `updates\result.json` (gone once the new tray has read it). The schedule cannot be shortened: the first automatic check comes 2 to 10 minutes after the tray starts.
 
 ## Continuous integration and releases
 

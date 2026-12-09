@@ -1135,6 +1135,15 @@ public class UpdateSettingsTests
     }
 
     [Fact]
+    public void The_test_hook_keeps_its_own_update_state()
+    {
+        Assert.Equal(TrayPaths.UpdateStateFile, TrayPaths.UpdateStateFileFor(null));
+        Assert.Equal(TrayPaths.UpdateStateFile, TrayPaths.UpdateStateFileFor(" "));
+        Assert.Equal(TrayPaths.UpdateTestStateFile, TrayPaths.UpdateStateFileFor("http://127.0.0.1:8780"));
+        Assert.NotEqual(TrayPaths.UpdateStateFile, TrayPaths.UpdateTestStateFile);
+    }
+
+    [Fact]
     public void The_updater_arguments_parse()
     {
         var args = TrayArguments.Parse(["--apply", @"C:\u\cache\0.4.1\dos-win-mcp-setup.exe", "--wait-pid", "4242"]);
