@@ -154,6 +154,33 @@ public class AgentsModelTests
     }
 
     [Fact]
+    public async Task Connecting_an_app_that_needs_no_restart_does_not_ask_for_one()
+    {
+        const string hint = "OpenCode loads the change by itself within a few seconds. If it does not, type /reload in OpenCode.";
+        var backend = new FakeBackend();
+        backend.Clients.Add(FakeBackend.Client("opencode-desktop", "OpenCode Desktop", hint: hint, needsRestart: false));
+        backend.Clients.Add(FakeBackend.Client("claude-desktop", "Claude Desktop", hint: "Quit Claude fully and open it again."));
+        var model = new AgentsModel(backend);
+        await model.RefreshAsync();
+
+        // Without a sentence from the CLI the tray writes its own, and adds nothing to it.
+        var note = await model.ConnectAsync("opencode-desktop", connect: true);
+        Assert.True(note.Ok);
+        Assert.Equal(TrayStrings.Agent_ConnectedMessage("OpenCode Desktop"), note.Message);
+        // With the CLI's sentence, which ends in the same words as the row's hint, the line is that sentence once.
+        backend.ClientMessage = "Registered dos-win-mcp with OpenCode Desktop. " + hint;
+        note = await model.ConnectAsync("opencode-desktop", connect: true);
+        Assert.Equal(backend.ClientMessage, note.Message);
+        Assert.DoesNotContain("restart", note.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Quit", note.Message, StringComparison.Ordinal);
+
+        // An app that does need one is still told how.
+        backend.ClientMessage = "";
+        note = await model.ConnectAsync("claude-desktop", connect: true);
+        Assert.EndsWith("Quit Claude fully and open it again.", note.Message);
+    }
+
+    [Fact]
     public async Task A_failed_list_keeps_the_error()
     {
         var backend = new FakeBackend { CliInstalled = false };

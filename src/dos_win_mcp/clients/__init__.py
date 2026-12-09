@@ -188,7 +188,8 @@ def _change(client_id: str, which: str, presence: Presence | None) -> dict[str, 
         "ok": True,
         "client": _client(client_id, names),
         "message": message,
-        "restart_needed": changed,
+        # Never for an app that loads the change by itself (the row's "needs_restart" is false).
+        "restart_needed": changed and spec.needs_restart,
     }
 
 

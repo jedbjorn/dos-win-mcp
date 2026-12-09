@@ -41,6 +41,12 @@ def ok(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def changed(result: dict[str, Any]) -> bool:
+    """Whether Connect or Disconnect changed a file, by what it says. OpenCode needs no restart either way."""
+    assert result["restart_needed"] is False and result["client"]["needs_restart"] is False
+    return result["message"].startswith(("Registered dos-win-mcp with", "Removed dos-win-mcp from"))
+
+
 def servers(path: Path) -> dict[str, Any]:
     found: dict[str, Any] = jsonc.loads(path.read_bytes().decode("utf-8-sig"))["mcp"]["servers"]
     return found
@@ -67,7 +73,7 @@ def test_connect_and_disconnect_leave_every_other_character(profile: Profile) ->
     assert status["computer_use"] == "off" and "/reload" in status["restart_hint"]
 
     result = ok(clients.connect("opencode-desktop"))
-    assert result["restart_needed"] and result["client"]["registered"] and "/reload" in result["message"]
+    assert changed(result) and result["client"]["registered"] and "/reload" in result["message"]
     saved = path.read_bytes()
     assert servers(path)["dos-win-mcp"] == wanted()
     assert wanted()["command"][1:] == ["-I", "-B", "-m", "dos_win_mcp", "attach"]
@@ -78,15 +84,30 @@ def test_connect_and_disconnect_leave_every_other_character(profile: Profile) ->
     assert client_config.backup_path(path).read_bytes() == JSONC
     assert not config(profile, "opencode.json").exists()  # the file that exists is the one edited
 
-    assert not ok(clients.connect("opencode-desktop"))["restart_needed"]
+    assert not changed(ok(clients.connect("opencode-desktop")))
     assert path.read_bytes() == saved
 
     result = ok(clients.disconnect("opencode-desktop"))
-    assert result["restart_needed"] and not result["client"]["registered"]
+    assert changed(result) and not result["client"]["registered"]
     assert path.read_bytes() == JSONC
     assert profile.files_holding_registration() == []
     assert not list(path.parent.glob("*.bak"))
-    assert not ok(clients.disconnect("opencode-desktop"))["restart_needed"]
+    assert not changed(ok(clients.disconnect("opencode-desktop")))
+
+
+def test_the_reply_does_not_ask_for_a_restart_its_own_row_says_is_not_needed(profile: Profile) -> None:  # noqa: F811
+    """``restart_needed`` beside ``"needs_restart": false`` was a contradiction: OpenCode loads the change itself."""
+    profile.opencode = ["2.4.2"]
+    path = config(profile)
+    for step, did in ((clients.connect, True), (clients.connect, False), (clients.disconnect, True),
+                      (clients.disconnect, False)):
+        before = path.read_bytes() if path.exists() else None
+        result = ok(step("opencode-desktop"))
+        assert ((path.read_bytes() if path.exists() else None) != before) is did
+        assert result["restart_needed"] is False and result["client"]["needs_restart"] is False
+        assert "restart" not in result["message"].lower() and "/reload" in result["client"]["restart_hint"]
+    # The field still follows the change for every app that does need one.
+    assert all(spec.needs_restart for name, spec in clients._CLIENTS.items() if name != "opencode-desktop")
 
 
 def test_without_a_config_file_the_one_opencode_would_write_is_made(profile: Profile) -> None:  # noqa: F811
@@ -188,7 +209,7 @@ def test_an_entry_that_is_not_ours_is_never_touched(profile: Profile, entry: Any
     result = clients.connect("opencode-desktop")
     assert not result["ok"] and result["error"] == "conflict" and "then retry" in result["message"]
     result = ok(clients.disconnect("opencode-desktop"))
-    assert "was kept" in result["message"] and not result["restart_needed"]
+    assert "was kept" in result["message"] and not changed(result)
     assert clients.uninstall()["ok"]
     assert path.read_bytes() == payload
     assert not list(path.parent.glob("*.bak")) and not config(profile).exists()
@@ -619,7 +640,7 @@ def test_disconnect_removes_what_it_can_when_the_other_file_cannot_be_read(profi
     assert not (profile.state / "opencode-registrations.json").exists()
 
     broken.unlink()
-    assert not ok(clients.disconnect("opencode-desktop"))["restart_needed"]
+    assert not changed(ok(clients.disconnect("opencode-desktop")))
 
 
 def test_a_second_file_that_fails_leaves_the_first_connected_and_claimed(
@@ -644,7 +665,7 @@ def test_a_second_file_that_fails_leaves_the_first_connected_and_claimed(
     assert [record["path"] for record in claimed] == [str(first)]  # the file we wrote is ours to clean up
     assert not row()["registered"] and "earlier dos-win-mcp install" in row()["detail"]
 
-    assert ok(clients.connect("opencode-desktop"))["restart_needed"]
+    assert changed(ok(clients.connect("opencode-desktop")))
     assert servers(second)["dos-win-mcp"] == wanted() and row()["registered"]
     assert clients.uninstall()["ok"] and profile.files_holding_registration() == []
 
@@ -670,7 +691,7 @@ def test_an_argument_utf8_cannot_hold_is_an_error_not_a_crash(profile: Profile) 
     assert not result["ok"] and result["error"] == "unreadable_config" and "Could not edit" in result["message"]
     assert path.read_bytes() == payload and not list(path.parent.glob("*.bak"))
     assert not (profile.state / "opencode-registrations.json").exists()
-    assert ok(clients.disconnect("opencode-desktop"))["restart_needed"]  # taking it out needs no such character
+    assert changed(ok(clients.disconnect("opencode-desktop")))  # taking it out needs no such character
     assert json.loads(path.read_text()) == {}  # their file, so it stays
 
 
@@ -687,7 +708,7 @@ def test_connect_succeeds_when_only_the_setup_record_cannot_be_deleted(
 
     monkeypatch.setattr(suspension, "forget", locked)
     result = ok(clients.connect("opencode-desktop"))
-    assert result["restart_needed"] and result["client"]["registered"] and servers(path)["dos-win-mcp"] == wanted()
+    assert changed(result) and result["client"]["registered"] and servers(path)["dos-win-mcp"] == wanted()
     # Disconnect drops the record before it removes anything, so there the failure changes nothing.
     result = clients.disconnect("opencode-desktop")
     assert not result["ok"] and "Could not delete the record" in result["message"]
@@ -793,5 +814,5 @@ def test_a_file_connect_made_stays_once_the_person_puts_something_in_it(profile:
 def test_a_ledger_left_empty_by_an_earlier_build_is_cleared(profile: Profile) -> None:  # noqa: F811
     profile.state.mkdir()
     (profile.state / "opencode-registrations.json").write_text("[]\n")
-    assert not ok(clients.disconnect("opencode-desktop"))["restart_needed"]
+    assert not changed(ok(clients.disconnect("opencode-desktop")))
     assert not (profile.state / "opencode-registrations.json").exists()

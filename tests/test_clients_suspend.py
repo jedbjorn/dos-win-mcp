@@ -8,7 +8,16 @@ from typing import Any
 
 import pytest
 from clients_profile import Profile, profile  # noqa: F401 - fixture
-from test_clients_opencode import JSONC, LAYOUTS, config, ok, row, servers, wanted
+from test_clients_opencode import (
+    JSONC,
+    LAYOUTS,
+    changed,
+    config,
+    ok,
+    row,
+    servers,
+    wanted,
+)
 
 from dos_win_mcp import clients
 from dos_win_mcp.clients import cli, client_config, ledger, suspension
@@ -184,11 +193,11 @@ def test_connecting_meanwhile_puts_the_recorded_entry_back(profile: Profile) -> 
     before = personalised(path)
     ok(clients.suspend())
     result = ok(clients.connect("opencode-desktop"))
-    assert result["restart_needed"] and "Registered" in result["message"]
+    assert changed(result)
     assert path.read_bytes() == before  # their keys and comments, not a plain entry
     assert not (profile.state / RECORD).exists()
     assert not ok(clients.resume())["changed"] and path.read_bytes() == before
-    assert not ok(clients.connect("opencode-desktop"))["restart_needed"]
+    assert not changed(ok(clients.connect("opencode-desktop")))
 
 
 def test_connecting_meanwhile_brings_an_older_recorded_entry_up_to_date(profile: Profile) -> None:  # noqa: F811
@@ -202,7 +211,7 @@ def test_connecting_meanwhile_brings_an_older_recorded_entry_up_to_date(profile:
     ok(clients.suspend())
     path.write_text('{\n  "theme": "dark"\n}\n')  # and the file was edited while the entry was out
 
-    assert ok(clients.connect("opencode-desktop"))["restart_needed"]
+    assert changed(ok(clients.connect("opencode-desktop")))
     assert servers(path)["dos-win-mcp"] == {**wanted(), "codemode": False, "environment": {"DISPLAY_SCALE": "1"}}
     saved = path.read_text()
     assert "// 0.2.0" in saved and "// tools offered directly" in saved and '"theme": "dark"' in saved
@@ -467,7 +476,7 @@ def test_a_codemode_key_the_person_added_survives_connect_upgrade_and_setup(prof
     path = config(profile, content=json.dumps({"mcp": {"servers": {"dos-win-mcp": current}}}, indent=2).encode())
     before = path.read_bytes()
     assert row()["registered"]  # the key does not make the entry someone else's, or out of date
-    assert not ok(clients.connect("opencode-desktop"))["restart_needed"] and path.read_bytes() == before
+    assert not changed(ok(clients.connect("opencode-desktop"))) and path.read_bytes() == before
     ok(clients.suspend())
     assert "codemode" not in path.read_text()
     ok(clients.resume())
@@ -477,7 +486,7 @@ def test_a_codemode_key_the_person_added_survives_connect_upgrade_and_setup(prof
     older = {"type": "local", "command": ["C:\\old\\venv\\Scripts\\dos-win-mcp.exe", "attach"], "codemode": False}
     path.write_text(json.dumps({"mcp": {"servers": {"dos-win-mcp": older}}}, indent=2))
     assert not row()["registered"]
-    assert ok(clients.connect("opencode-desktop"))["restart_needed"]
+    assert changed(ok(clients.connect("opencode-desktop")))
     assert servers(path)["dos-win-mcp"] == current
     # And when the file was edited while setup had the entry out, it goes back as a value, key included.
     ok(clients.suspend())

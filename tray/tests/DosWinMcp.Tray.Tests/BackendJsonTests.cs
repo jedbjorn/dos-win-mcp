@@ -136,6 +136,21 @@ public class BackendJsonTests
     }
 
     [Fact]
+    public void ClientAction_for_OpenCode_asks_for_no_restart()
+    {
+        // What "clients connect opencode-desktop --json" prints: the two fields agree.
+        var r = BackendJson.ClientAction(Obj("""
+            {"ok": true, "client": {"id": "opencode-desktop", "name": "OpenCode Desktop", "installed": true, "registered": true,
+              "connected": false, "restart_hint": "OpenCode loads the change by itself within a few seconds. If it does not, type /reload in OpenCode.",
+              "computer_use": "off", "manual_snippet": "", "detail": "", "needs_restart": false, "can_connect": true},
+             "message": "Registered dos-win-mcp with OpenCode Desktop. OpenCode loads the change by itself within a few seconds. If it does not, type /reload in OpenCode.",
+             "restart_needed": false}
+            """));
+        Assert.False(r.RestartNeeded);
+        Assert.False(r.Client!.NeedsRestart);
+    }
+
+    [Fact]
     public void ServiceAction_with_and_without_status()
     {
         var withStatus = BackendJson.ServiceAction(Obj("""{"ok": true, "state": "running", "port": 8765}"""));

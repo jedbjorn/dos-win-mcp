@@ -74,16 +74,18 @@ def test_setup_takes_opencode_out_before_it_looks_for_files_in_use_and_puts_it_b
         assert 0 < body.index("SuspendOpenCode;") < body.index("FilesStillInUse") < body.index("ResumeOpenCode"), name
     # The wait is longer once the entry is out, and it is a bounded poll.
     wait = _routine(setup, "FilesStillInUse")
-    assert "if OpenCodeOut then Limit := 120 else Limit := 40;" in wait and "for Tries := 1 to Limit do" in wait
+    assert "if OpenCodeOut then Limit := 30000 else Limit := 10000;" in wait
     # After the files are in place and the service is up; and when setup or uninstall stops short.
     installed = _routine(setup, "CurStepChanged")
     assert installed.index("ServiceSteps;") < installed.index("ResumeOpenCode")
     assert "if OpenCodeOut then ResumeOpenCode;" in _routine(setup, "DeinitializeSetup")
-    assert "if OpenCodeOut and not Removing then ResumeOpenCode;" in _routine(setup, "DeinitializeUninstall")
+    stopped = _routine(setup, "DeinitializeUninstall")
+    assert stopped.index("if Removing then Exit;") < stopped.index("if OpenCodeOut then ResumeOpenCode;")
     removal = _routine(setup, "CurUninstallStepChanged")
     assert removal.index("Removing := True;") < removal.index("RunCli('clients uninstall'")
     # The other agents are still asked to quit, and nothing tells a person to run a command first.
     assert "Quit Claude, ChatGPT and any other agent" in _routine(setup, "FilesInUse")
+    assert "OpenCode" not in _routine(setup, "FilesInUse")  # what is said about OpenCode depends on who holds the files
     assert "clients disconnect" not in setup
 
 
@@ -103,7 +105,7 @@ def test_setup_names_opencode_only_for_an_entry_that_was_taken_out():
     assert "if Reason <> '' then SuppressibleMsgBox(Reason + ConnectOpenCodeAgain(" in _routine(setup, "InitializeUninstall")
     # Suspending never adds an error, and what it could not do is told in the CLI's words: no "that file" of setup's own.
     suspend = _routine(setup, "SuspendOpenCode")
-    assert "AddError" not in suspend and "from that file" not in suspend.split("if OpenCodeNote <> '' then Exit;")[0]
+    assert "AddError" not in suspend and "from that file" not in suspend.split("if OpenCodeOut or (OpenCodeNote <> '') then Exit;")[0]
     assert "'take it out of OpenCode''s settings. ' + JsonField(Reply, 'message');" in suspend
 
 
@@ -196,8 +198,86 @@ def test_the_hint_for_a_hand_added_opencode_entry_sees_every_form(command):
     naming = _routine(setup, "OpenCodeFileNaming")
     assert naming.count("NamesUs(Result, Dir)") == 2 and "opencode.jsonc" in naming
     # The note is only ever an addition to the files-in-use message, and says what the CLI can and cannot do.
-    assert "if OpenCodeNote <> '' then Result := Result + ' ' + OpenCodeNote;" in _routine(setup, "FilesInUse")
+    advice = _routine(setup, "OpenCodeAdvice")
+    assert "if OpenCodeNote <> '' then\n    Result := ' ' + OpenCodeNote" in advice
+    assert "if Python then Result := Result + OpenCodeAdvice;" in _routine(setup, "FilesStillInUse")
     assert "too old to take it out itself" in suspend and "If a server in that file starts this install" in suspend
+
+
+def test_setup_says_opencode_has_not_closed_it_only_when_windows_shows_that():
+    """With Claude connected too, OpenCode's relay is gone in a second and Claude's remains: not OpenCode's doing."""
+    setup = _setup()
+    fact = "Setup took dos-win-mcp out of OpenCode''s settings, but OpenCode has not closed it."
+    kill = "End OpenCode''s processes in Task Manager (OpenCode and opencode-cli), then retry."
+    advice = _routine(setup, "OpenCodeAdvice")
+    # The sentence is in one routine, and suspending no longer decides it.
+    assert setup.count(fact) == 1 and fact in advice and fact not in _routine(setup, "SuspendOpenCode")
+    assert "Task Manager" not in setup.replace(advice, "")
+    # Known to be someone else's: nothing about OpenCode at all, before any sentence is chosen.
+    assert advice.index("By := StartedByOpenCode;") < advice.index("if By = 0 then Exit;") < advice.index("OpenCodeNote")
+    # The fact needs By = 1; the same advice without that knowledge is an "if".
+    known = advice.index("else if OpenCodeOut and (By = 1) then")
+    unknown = advice.index("else if OpenCodeOut then", known)
+    assert known < advice.index(fact) < unknown < advice.index("If OpenCode is what still has it open")
+    assert advice.count(kill) == 2 and advice.count("end OpenCode''s processes in Task Manager") == 1
+    assert advice.index("else if By = 1 then", unknown) < advice.index("OpenCode has dos-win-mcp open")
+
+    held = _routine(setup, "StartedByOpenCode")
+    # Asked of this install's own Python processes, by what started them, a few levels up.
+    assert 'WHERE Name = "pythonw.exe" OR Name = "python.exe"' in held and "ParentProcessId" in held
+    assert "(CompareText(Exe, AppDir + '\\python\\pythonw.exe') = 0) or (CompareText(Exe, PythonExe) = 0)" in held
+    assert "for Depth := 1 to 6 do begin" in held and "if Pos('opencode', Lowercase(Name)) = 1 then begin" in held
+    # 1 only from that match, 0 only when every process had a parent to ask, else -1; an error is -1 too.
+    assert held.index("Result := -1;") < held.index("try")
+    assert held.count("Result := 1;") == 1 and held.count("Result := 0;") == 1
+    assert "if (Seen > 0) and (Known = Seen) then Result := 0;" in held
+    assert "Result :=" not in held[held.index("except"):]
+    # The names it matches are the ones the message tells people to end.
+    for name in ("OpenCode.exe", "opencode-cli.exe"):
+        assert name.lower().startswith("opencode") and name.removesuffix(".exe") in kill
+    assert not "claude.exe".startswith("opencode")
+    # It is asked once, for the message, not on every look at the files.
+    assert "StartedByOpenCode" not in _routine(setup, "FilesInUse")
+    wait = _routine(setup, "FilesStillInUse")
+    assert wait.index("until False;") < wait.index("OpenCodeAdvice")
+
+
+def test_the_waits_are_bounded_by_the_clock_not_by_a_count_of_sleeps():
+    setup = _setup()
+    wait = _routine(setup, "FilesStillInUse")
+    assert "Start := TickCount;" in wait
+    look = wait.index("Result := FilesInUse(Python);")
+    # Look, leave when free, leave when the time is up, and never sleep past the limit.
+    assert look < wait.index("if Result = '' then Exit;") < wait.index("Waited := ElapsedMs(Start);") \
+        < wait.index("if Waited >= Limit then Break;") \
+        < wait.index("if Limit - Waited < 250 then Sleep(Limit - Waited) else Sleep(250);") < wait.index("until False;")
+    assert "external 'GetTickCount@kernel32.dll stdcall';" in setup
+    elapsed = _routine(setup, "ElapsedMs")
+    assert "Result := TickCount;" in elapsed and "if Result >= Start then Result := Result - Start;" in elapsed
+    tray = _routine(setup, "CloseTray")
+    assert "until ElapsedMs(Start) >= 5000;" in tray and "for Tries" not in setup
+    # The documented bounds are the ones in the code.
+    install = (ROOT / "docs" / "install.md").read_text(encoding="utf-8")
+    assert "waits up to 30 seconds for OpenCode to close it" in install
+
+
+def test_no_at_the_uninstall_prompt_leaves_the_service_and_the_tray_as_they_were():
+    setup = _setup()
+    begin = _routine(setup, "InitializeUninstall")
+    # What InitializeUninstall stops, it notes.
+    assert "CloseTray(TrayWasRunning);" in begin and "ServiceWasRunning := JsonField(Reply, 'state') = 'running';" in begin
+    end = _routine(setup, "DeinitializeUninstall")
+    guard = end.index("if Removing then Exit;")
+    start = end.index("if ServiceWasRunning then begin")
+    assert guard < start < end.index("RunCli(ServiceArgs('start'), Reply)") < end.index("if OpenCodeOut then ResumeOpenCode;") \
+        < end.index("if TrayWasRunning then RestartTray;")
+    # Its own cancel path has already put both back, and says so to this routine, which runs after it.
+    cancel = begin[begin.index("{ Cancelled: leave things as they were."):]
+    assert cancel.index("if ServiceWasRunning then RunCli(ServiceArgs('start'), Reply);") < cancel.index("ServiceWasRunning := False;")
+    assert cancel.index("if TrayWasRunning then RestartTray;") < cancel.index("TrayWasRunning := False;")
+    # Removal sets the guard before anything is taken away.
+    removal = _routine(setup, "CurUninstallStepChanged")
+    assert removal.index("Removing := True;") < removal.index("RunCli(")
 
 
 def test_setup_reads_fields_the_suspend_and_resume_replies_have(tmp_path, monkeypatch):

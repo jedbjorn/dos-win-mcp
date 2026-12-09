@@ -110,7 +110,8 @@ var
   SetupErrors, SetupNotes: String;
   TrayWasRunning, ServiceWasRunning, VenvPathRemoved: Boolean;
   { OpenCode, see SuspendOpenCode: the installed CLI knows the command; this run took our entry out of
-    OpenCode's settings; the uninstaller has begun removing; and what to add when the files stay in use. }
+    OpenCode's settings; the uninstaller has begun removing; and what OpenCodeAdvice may add when the
+    files stay in use: why the entry could not be taken out, or which file still names dos-win-mcp. }
   OpenCodeAsked, OpenCodeOut, Removing: Boolean;
   { ReconnectAgents ran: the 0.2.0 venv is retired, and entries that start it are moved to this install.
     OpenCodeTried: this run has asked once to move OpenCode's, so it is not asked, or reported, again. }
@@ -125,6 +126,8 @@ function CreateInstallerMutex(Security, InitialOwner: Cardinal; Name: String): T
   external 'CreateMutexW@kernel32.dll stdcall';
 function GetCurrentProcessId: Cardinal;
   external 'GetCurrentProcessId@kernel32.dll stdcall';
+function TickCount: Cardinal;
+  external 'GetTickCount@kernel32.dll stdcall';
 function ProcessIdToSessionId(ProcessId: Cardinal; var Session: Cardinal): Boolean;
   external 'ProcessIdToSessionId@kernel32.dll stdcall';
 
@@ -399,33 +402,123 @@ begin
   if Result then Log('Cannot open for replacement: ' + Path);
 end;
 
-function FilesInUse: String;
+{ Python says whether it is the install's Python that is in use, where OpenCode may have a part. }
+function FilesInUse(var Python: Boolean): String;
 var
   Mine: Boolean;
 begin
   Result := '';
-  if (ProcessArgs('pythonw.exe', AppDir + '\python\pythonw.exe', Mine) <> '') or
+  Python := (ProcessArgs('pythonw.exe', AppDir + '\python\pythonw.exe', Mine) <> '') or
      (ProcessArgs('python.exe', PythonExe, Mine) <> '') or
-     FileInUse(AppDir + '\python\pythonw.exe') or FileInUse(PythonExe) then begin
-    Result := 'dos-win-mcp is still running from ' + AppDir + '. Quit Claude, ChatGPT and any other agent that has dos-win-mcp open, then retry.';
-    if OpenCodeNote <> '' then Result := Result + ' ' + OpenCodeNote;
-  end else if (ProcessArgs(TrayExe, TrayPath, Mine) <> '') or FileInUse(TrayPath) then
+     FileInUse(AppDir + '\python\pythonw.exe') or FileInUse(PythonExe);
+  if Python then
+    Result := 'dos-win-mcp is still running from ' + AppDir + '. Quit Claude, ChatGPT and any other agent that has dos-win-mcp open, then retry.'
+  else if (ProcessArgs(TrayExe, TrayPath, Mine) <> '') or FileInUse(TrayPath) then
     Result := 'Quit the dos-win-mcp tray app (right-click its icon, then Quit), then retry.';
+end;
+
+{ Milliseconds since Start, a TickCount. The counter starts over after 49 days: then only the time
+  since that is counted, so a wait can come out longer, never endless. }
+function ElapsedMs(Start: Cardinal): Cardinal;
+begin
+  Result := TickCount;
+  if Result >= Start then Result := Result - Start;
+end;
+
+{ Whether OpenCode is what still runs this install's Python: 1 when one of those processes was started
+  by OpenCode (a parent named OpenCode.exe or opencode-cli.exe, looked for a few levels up because an
+  entry may start bin\dos-win-mcp.cmd, which starts the Python), 0 when each was started by something
+  else, such as Claude, and -1 when that cannot be told: no process is seen, a parent is gone, or
+  Windows does not say. }
+function StartedByOpenCode: Integer;
+var
+  Locator, Wmi, Found, Process, Parents, Parent: Variant;
+  I, Depth, Pid, Seen, Known: Integer;
+  Exe, Name: String;
+begin
+  Result := -1;
+  Seen := 0;
+  Known := 0;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Wmi := Locator.ConnectServer('.', 'root\cimv2');
+    Found := Wmi.ExecQuery('SELECT ProcessId, ParentProcessId, ExecutablePath FROM Win32_Process ' +
+      'WHERE Name = "pythonw.exe" OR Name = "python.exe"');
+    for I := 0 to Found.Count - 1 do begin
+      Process := Found.ItemIndex(I);
+      if not VarIsNull(Process.ExecutablePath) then begin
+        Exe := Process.ExecutablePath;
+        if (CompareText(Exe, AppDir + '\python\pythonw.exe') = 0) or (CompareText(Exe, PythonExe) = 0) then begin
+          Seen := Seen + 1;
+          Pid := Process.ParentProcessId;
+          for Depth := 1 to 6 do begin
+            if Pid <= 0 then Break;
+            Parents := Wmi.ExecQuery('SELECT Name, ParentProcessId FROM Win32_Process WHERE ProcessId = ' + IntToStr(Pid));
+            if Parents.Count = 0 then Break;
+            Parent := Parents.ItemIndex(0);
+            Name := Parent.Name;
+            if Depth = 1 then begin
+              Known := Known + 1;
+              Log('dos-win-mcp is still running, started by ' + Name + '.');
+            end;
+            if Pos('opencode', Lowercase(Name)) = 1 then begin
+              Result := 1;
+              Exit;
+            end;
+            Pid := Parent.ParentProcessId;
+          end;
+        end;
+      end;
+    end;
+    if (Seen > 0) and (Known = Seen) then Result := 0;
+  except
+    Log('Could not tell what started dos-win-mcp: ' + GetExceptionMessage);
+  end;
+end;
+
+{ What the files-in-use message adds about OpenCode. That OpenCode has not closed dos-win-mcp is said
+  only when Windows shows it: with Claude connected as well, OpenCode's relay is gone a second after
+  the entry leaves its settings and Claude's is what remains, and ending OpenCode's processes would
+  help nobody. Where Windows does not say who started what remains, the sentence says "if". }
+function OpenCodeAdvice: String;
+var
+  By: Integer;
+begin
+  Result := '';
+  By := StartedByOpenCode;
+  if By = 0 then Exit;
+  if OpenCodeNote <> '' then
+    Result := ' ' + OpenCodeNote
+  else if OpenCodeOut and (By = 1) then
+    Result := ' Setup took dos-win-mcp out of OpenCode''s settings, but OpenCode has not closed it. ' +
+      'End OpenCode''s processes in Task Manager (OpenCode and opencode-cli), then retry.'
+  else if OpenCodeOut then
+    Result := ' Setup took dos-win-mcp out of OpenCode''s settings. If OpenCode is what still has it open, ' +
+      'end OpenCode''s processes in Task Manager (OpenCode and opencode-cli), then retry.'
+  else if By = 1 then
+    Result := ' OpenCode has dos-win-mcp open, and keeps it open after its window is closed. ' +
+      'End OpenCode''s processes in Task Manager (OpenCode and opencode-cli), then retry.';
 end;
 
 { FilesInUse, after giving a service that was just stopped, and its script worker, up to ten
   seconds to exit: they take a moment after the port closes. With our entry just taken out of
-  OpenCode's settings, up to thirty: OpenCode closed the relay about five seconds after that. }
+  OpenCode's settings, up to thirty: OpenCode closes the relay a second or so after that, five at
+  most. The time is measured, not counted in sleeps: each look costs some too. }
 function FilesStillInUse: String;
 var
-  Tries, Limit: Integer;
+  Start, Limit, Waited: Cardinal;
+  Python: Boolean;
 begin
-  if OpenCodeOut then Limit := 120 else Limit := 40;
-  for Tries := 1 to Limit do begin
-    Result := FilesInUse;
+  if OpenCodeOut then Limit := 30000 else Limit := 10000;
+  Start := TickCount;
+  repeat
+    Result := FilesInUse(Python);
     if Result = '' then Exit;
-    Sleep(250);
-  end;
+    Waited := ElapsedMs(Start);
+    if Waited >= Limit then Break;
+    if Limit - Waited < 250 then Sleep(Limit - Waited) else Sleep(250);
+  until False;
+  if Python then Result := Result + OpenCodeAdvice;
 end;
 
 { Close the tray the way an installer closes any app: WM_CLOSE to its top-level window
@@ -433,7 +526,8 @@ end;
 procedure CloseTray(var WasInMySession: Boolean);
 var
   Args: String;
-  Code, Tries: Integer;
+  Code: Integer;
+  Start: Cardinal;
   Mine: Boolean;
   Wnd: HWND;
 begin
@@ -449,10 +543,11 @@ begin
     Log('Closing the tray app:' + Args);
     Exec(ExpandConstant('{sys}\taskkill.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
-  for Tries := 1 to 20 do begin
+  Start := TickCount;
+  repeat
     Sleep(250);
     if ProcessArgs(TrayExe, TrayPath, Mine) = '' then Exit;
-  end;
+  until ElapsedMs(Start) >= 5000;
   Args := ProcessArgs(TrayExe, TrayPath, Mine);
   if Args <> '' then begin
     Log('The tray app did not close. Ending it:' + Args);
@@ -600,8 +695,8 @@ begin
 end;
 
 { Take our entry out of OpenCode's settings, with the CLI that is installed now. OpenCodeNote is what
-  FilesInUse adds if the files stay in use all the same; nothing here is an error by itself, and on a
-  computer whose OpenCode settings do not name dos-win-mcp the note stays empty. }
+  OpenCodeAdvice may add if the files stay in use all the same; nothing here is an error by itself, and
+  on a computer whose OpenCode settings do not name dos-win-mcp the note stays empty. }
 procedure SuspendOpenCode;
 var
   Msg, Reply, Named: String;
@@ -610,15 +705,12 @@ begin
   Msg := RunCli('clients suspend', Reply);
   OpenCodeAsked := JsonField(Reply, 'changed') <> '';
   OpenCodeOut := JsonField(Reply, 'changed') = 'true';
-  if OpenCodeOut then
-    OpenCodeNote := 'Setup took dos-win-mcp out of OpenCode''s settings, but OpenCode has not closed it. ' +
-      'End OpenCode''s processes in Task Manager (OpenCode and opencode-cli), then retry.';
   { The CLI's own sentence names what stood in the way, a settings file or something else, and what to
     do about it. Whether OpenCode has dos-win-mcp at all is then not known, so the note does not say so. }
   if (Msg <> '') and OpenCodeAsked then
     OpenCodeNote := 'If OpenCode has dos-win-mcp, it keeps it open after its window is closed, and setup could not ' +
       'take it out of OpenCode''s settings. ' + JsonField(Reply, 'message');
-  if OpenCodeNote <> '' then Exit;
+  if OpenCodeOut or (OpenCodeNote <> '') then Exit;
   { Nothing was taken out, and OpenCode's settings still name dos-win-mcp: an entry the CLI does not
     take for its own (one that starts bin\dos-win-mcp.cmd, or has another name), or any entry at all
     when the installed dos-win-mcp is from before it knew OpenCode and has no such command. }
@@ -1166,20 +1258,33 @@ begin
     if Result then Exit;
     Log(Reason);
   until SuppressibleMsgBox(Reason, mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY;
-  { Cancelled: leave things as they were. }
+  { Cancelled: leave things as they were. The two flags are cleared so that DeinitializeUninstall, which
+    runs after this too, does not start either a second time. }
   if ServiceWasRunning then RunCli(ServiceArgs('start'), Reply);
+  ServiceWasRunning := False;
   if OpenCodeAsked then begin
     Reason := ResumeOpenCode;
     if Reason <> '' then SuppressibleMsgBox(Reason + ConnectOpenCodeAgain(UninstallingQuiet), mbError, MB_OK, IDOK);
   end;
   if TrayWasRunning then RestartTray;
+  TrayWasRunning := False;
 end;
 
-{ The uninstaller asks "Are you sure" after InitializeUninstall. "No" would leave OpenCode's entry
-  out: put it back. Once removal has begun, "clients uninstall" has dealt with it. }
+{ The uninstaller asks "Are you sure" after InitializeUninstall has stopped the service, closed the
+  tray and taken OpenCode's entry out. "No" must leave things as they were: the service runs again if
+  it ran, the entry goes back, and the tray opens again if it was open. Once removal has begun there
+  is nothing to put back, and "clients uninstall" has dealt with OpenCode. }
 procedure DeinitializeUninstall;
+var
+  Msg, Reply: String;
 begin
-  if OpenCodeOut and not Removing then ResumeOpenCode;
+  if Removing then Exit;
+  if ServiceWasRunning then begin
+    Msg := RunCli(ServiceArgs('start'), Reply);
+    if Msg <> '' then Log('Could not start the service again: ' + Msg) else Log('Started the service again.');
+  end;
+  if OpenCodeOut then ResumeOpenCode;
+  if TrayWasRunning then RestartTray;
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
