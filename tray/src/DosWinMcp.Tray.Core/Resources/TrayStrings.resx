@@ -209,7 +209,7 @@
   <data name="Updates_UpdaterFailed" xml:space="preserve"><value>Couldn't start the updater, so dos-win-mcp wasn't updated to {0}. Details are in the tray log.</value></data>
   <data name="Updates_ResultInstalled" xml:space="preserve"><value>dos-win-mcp was updated to {0}.</value></data>
   <data name="Updates_ResultPartial" xml:space="preserve"><value>dos-win-mcp {0} is installed, but a service or agent step failed. The lines that start with ERROR: in setup's log say which: {1}</value></data>
-  <data name="Updates_ResultAgentsOpen" xml:space="preserve"><value>dos-win-mcp wasn't updated to {0}: an agent still had it open, so setup changed nothing. Quit Claude, ChatGPT and the other agents that use dos-win-mcp, then click Update again.</value></data>
+  <data name="Updates_ResultFilesInUse" xml:space="preserve"><value>dos-win-mcp wasn't updated to {0}: its files were in use, so setup changed nothing. Usually an agent still has dos-win-mcp open: quit Claude, ChatGPT and the other agents that use it, then click Update again. Setup's log says what held the files: {1}</value></data>
   <data name="Updates_ResultFailed" xml:space="preserve"><value>dos-win-mcp wasn't updated to {0}: setup stopped with exit code {1}. Its log has the details: {2}</value></data>
   <data name="Updates_ResultRefused" xml:space="preserve"><value>dos-win-mcp wasn't updated to {0}: {1}. Nothing was changed.</value></data>
   <data name="Updates_ResultUpdaterFailed" xml:space="preserve"><value>dos-win-mcp wasn't updated to {0}: the updater failed. Details are in the tray log.</value></data>

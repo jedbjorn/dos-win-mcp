@@ -421,7 +421,7 @@ public static class TrayStrings
 
     public static string Updates_ResultPartial(object? arg0, object? arg1) => Format(nameof(Updates_ResultPartial), arg0, arg1);
 
-    public static string Updates_ResultAgentsOpen(object? arg0) => Format(nameof(Updates_ResultAgentsOpen), arg0);
+    public static string Updates_ResultFilesInUse(object? arg0, object? arg1) => Format(nameof(Updates_ResultFilesInUse), arg0, arg1);
 
     public static string Updates_ResultFailed(object? arg0, object? arg1, object? arg2) => Format(nameof(Updates_ResultFailed), arg0, arg1, arg2);
 

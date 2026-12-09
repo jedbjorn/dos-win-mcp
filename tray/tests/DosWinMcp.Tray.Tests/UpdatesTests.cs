@@ -527,7 +527,7 @@ public class UpdateResultTests
     {
         Assert.Equal(UpdateOutcome.Installed, SetupExit.OutcomeOf(0));
         Assert.Equal(UpdateOutcome.Partial, SetupExit.OutcomeOf(9));
-        Assert.Equal(UpdateOutcome.AgentsOpen, SetupExit.OutcomeOf(7));
+        Assert.Equal(UpdateOutcome.FilesInUse, SetupExit.OutcomeOf(7));
         Assert.Equal(UpdateOutcome.Failed, SetupExit.OutcomeOf(1));
         Assert.Equal(UpdateOutcome.Failed, SetupExit.OutcomeOf(2));
         Assert.Equal("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=\"C:\\u\\setup.log\"", SetupExit.Arguments(@"C:\u\setup.log"));
@@ -823,7 +823,7 @@ public sealed class SelfUpdateApplyTests : IDisposable
     }
 
     [Theory]
-    [InlineData(7, UpdateOutcome.AgentsOpen, SelfUpdateApply.InstallFailed)]
+    [InlineData(7, UpdateOutcome.FilesInUse, SelfUpdateApply.InstallFailed)]
     [InlineData(9, UpdateOutcome.Partial, SelfUpdateApply.Installed)]
     [InlineData(1, UpdateOutcome.Failed, SelfUpdateApply.InstallFailed)]
     public async Task Setup_exit_codes_are_recorded_by_meaning(int code, UpdateOutcome outcome, int exit)

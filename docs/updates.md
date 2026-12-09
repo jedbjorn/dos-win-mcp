@@ -39,7 +39,7 @@ When setup has finished, the app opens again on the **Updates** panel with the r
 | --- | --- |
 | Updated | Setup installed the new version |
 | Installed, but a step failed | Setup installed the new version, but a service or agent step failed. The panel names setup's log; its lines that start with `ERROR:` say which step |
-| Not updated: an agent still had it open | An agent held dos-win-mcp's files, so setup changed nothing. Quit the agents and click **Update** again |
+| Not updated: its files were in use | Something still had dos-win-mcp's files open, so setup changed nothing. Usually that is an agent: quit the agents and click **Update** again. The panel names setup's log, which says what held the files |
 | Not updated | Setup stopped with another exit code, or the installer was refused when it was about to run. The panel gives the reason and the log |
 
 The result is shown once. To update by hand instead, run the newer `dos-win-mcp-setup.exe` as described in [Upgrade](install.md#upgrade).

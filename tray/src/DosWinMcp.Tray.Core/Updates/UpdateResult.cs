@@ -12,9 +12,9 @@
 //     "problem": null, "atUtc": "2026-12-09T09:14:40+00:00" }
 //
 //   outcome   Installed (setup exit 0), Partial (9: installed, a service or agent step failed; see the log),
-//             AgentsOpen (7: an agent still had dos-win-mcp's Python open; nothing changed), Failed (any other exit
-//             code), Refused (the updater would not run the setup: see problem), UpdaterFailed (the updater itself
-//             failed), TimedOut (setup ran longer than SelfUpdateApply.SetupTimeout)
+//             FilesInUse (7: dos-win-mcp's files were in use, by an agent or by OpenCode; nothing changed), Failed
+//             (any other exit code), Refused (the updater would not run the setup: see problem), UpdaterFailed (the
+//             updater itself failed), TimedOut (setup ran longer than SelfUpdateApply.SetupTimeout)
 //   exitCode  setup's exit code; null when setup did not run or did not finish
 //   log       setup's log (/LOG), when setup ran
 //   problem   for Refused: the InstallProblem name (HashMismatch, Unsigned, BadSignature, WrongSigner, ...)
@@ -33,8 +33,11 @@ public enum UpdateOutcome
     /// <summary>Setup exited 9: installed, but a service or agent step failed. Its log says which.</summary>
     Partial,
 
-    /// <summary>Setup exited 7: an agent still had dos-win-mcp's Python open, so nothing changed.</summary>
-    AgentsOpen,
+    /// <summary>
+    /// Setup exited 7: files in the install folder were in use, so nothing changed. Usually an agent (or OpenCode, which
+    /// setup could not make let go) still had dos-win-mcp's Python open. Setup's log names what held them.
+    /// </summary>
+    FilesInUse,
 
     /// <summary>Setup exited with another code.</summary>
     Failed,
@@ -64,7 +67,7 @@ public static class SetupExit
     {
         Ok => UpdateOutcome.Installed,
         Partial => UpdateOutcome.Partial,
-        FilesInUse => UpdateOutcome.AgentsOpen,
+        FilesInUse => UpdateOutcome.FilesInUse,
         _ => UpdateOutcome.Failed,
     };
 

@@ -78,7 +78,7 @@ The tray app updates dos-win-mcp itself ([Updates](updates.md) is the user's vie
   "problem": null, "atUtc": "2026-12-09T09:14:40+00:00" }
 ```
 
-`outcome` is `Installed` (exit 0), `Partial` (9), `AgentsOpen` (7), `Failed` (any other exit code), `Refused` (the updater would not run the setup; `problem` says why, such as `HashMismatch` or `WrongSigner`), `UpdaterFailed` or `TimedOut` (setup ran over 30 minutes). A result that is damaged, more than a day old or more than five minutes in the future is ignored.
+`outcome` is `Installed` (exit 0), `Partial` (9), `FilesInUse` (7), `Failed` (any other exit code), `Refused` (the updater would not run the setup; `problem` says why, such as `HashMismatch` or `WrongSigner`), `UpdaterFailed` or `TimedOut` (setup ran over 30 minutes). A result that is damaged, more than a day old or more than five minutes in the future is ignored.
 
 Setup's `[UninstallDelete]` removes `%LOCALAPPDATA%\dos-win-mcp\updates`, also when the person keeps the rest of the folder. Setup never touches `updates\` during an install, so the updater's own folder is safe while it runs setup.
 

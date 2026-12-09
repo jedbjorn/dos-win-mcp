@@ -76,7 +76,7 @@ public static class UpdateText
         {
             UpdateOutcome.Installed => TrayStrings.Updates_ResultInstalled(result.Version),
             UpdateOutcome.Partial => TrayStrings.Updates_ResultPartial(result.Version, log),
-            UpdateOutcome.AgentsOpen => TrayStrings.Updates_ResultAgentsOpen(result.Version),
+            UpdateOutcome.FilesInUse => TrayStrings.Updates_ResultFilesInUse(result.Version, log),
             UpdateOutcome.Refused => TrayStrings.Updates_ResultRefused(result.Version, Problem(result.Problem ?? InstallProblem.UpdaterFailed)),
             UpdateOutcome.TimedOut => TrayStrings.Updates_ResultTimedOut(result.Version, log),
             UpdateOutcome.UpdaterFailed => TrayStrings.Updates_ResultUpdaterFailed(result.Version),
