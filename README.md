@@ -15,7 +15,7 @@
 
 dos-win-mcp is an MCP server for Windows. It runs in your signed-in desktop session and gives an agent four tools. `observe` returns a window as a screenshot with its controls numbered, and the same controls as text. `act` clicks, types into or opens the control you pick, and returns what changed and the next screenshot. `wait` holds until a load, a dialog or a change has happened, and says whether it did. `execute_script` runs Python against Windows UI Automation for loops, table reads and checked workflows, and returns JSON and PNG evidence.
 
-A Windows installer sets it up for your account without administrator rights or Python, and an app in the notification area shows what agents are doing and connects Claude Desktop, Claude Code, the ChatGPT app and Codex CLI. Any other MCP client can connect over stdio, over SSH from another machine, or over HTTP on the loopback address.
+A Windows installer sets it up for your account without administrator rights or Python, and an app in the notification area shows what agents are doing and connects Claude Desktop, Claude Code, the ChatGPT app, Codex CLI and OpenCode Desktop. Any other MCP client can connect over stdio, over SSH from another machine, or over HTTP on the loopback address.
 
 ## Why
 
@@ -99,8 +99,8 @@ You need Windows with a signed-in, unlocked desktop. dos-win-mcp drives the wind
 
 1. Download [`dos-win-mcp-setup.exe`](https://github.com/jedbjorn/dos-win-mcp/releases/latest/download/dos-win-mcp-setup.exe) from the [latest release](https://github.com/jedbjorn/dos-win-mcp/releases/latest). Releases are code-signed by **AnJ Arch-Tech LLC**: right-click the file, choose **Properties > Digital Signatures** and check the signer. `SHA256SUMS.txt` in the same release lists its SHA-256 (`Get-FileHash .\dos-win-mcp-setup.exe`).
 2. Run it as the Windows account that will use dos-win-mcp, and keep **User** mode. It needs no administrator rights and no Python: it brings its own Python, starts the service in your desktop session and opens the dos-win-mcp app.
-3. On the app's **Agents** page, click **Connect** for Claude Desktop, Claude Code, the ChatGPT app or Codex CLI.
-4. Quit that agent fully and open it again.
+3. On the app's **Agents** page, click **Connect** for Claude Desktop, Claude Code, the ChatGPT app, Codex CLI or OpenCode Desktop.
+4. Quit that agent fully and open it again. OpenCode needs no restart: it loads dos-win-mcp by itself within a few seconds.
 
 A quiet mode installs only the service, which starts at every sign-in, for test VMs and other unattended machines. [Installing](docs/install.md) covers both modes, silent installs, exit codes, upgrades and uninstalling.
 
@@ -189,7 +189,7 @@ The intended setup is a single-user development VM or a machine where you are th
 
 | | |
 | --- | --- |
-| **Agents, connected by the app** | Claude Desktop, Claude Code, the ChatGPT app and Codex CLI, from the **Agents** page or `dos-win-mcp clients`. Restart the agent after connecting |
+| **Agents, connected by the app** | Claude Desktop, Claude Code, the ChatGPT app, Codex CLI and OpenCode Desktop (version 2 or later), from the **Agents** page or `dos-win-mcp clients`. Restart the agent after connecting; OpenCode loads the change by itself. In OpenCode, choose a model that accepts images |
 | **Any other MCP client** | stdio through `dos-win-mcp attach`, on the machine or over SSH; or Streamable HTTP at `http://127.0.0.1:8765/mcp` |
 | **Windows** | Tested on Windows 10 22H2 (build 19045). The benchmark above ran on a Windows 11 laptop with an earlier version; the installer and the app have not been tested on Windows 11 |
 | **Applications** | Desktop applications, through their UI Automation controls or by pixel. Tested with the project's fixture, Notepad, File Explorer, Windows Settings, Microsoft Edge and Revit 2026 |
@@ -197,6 +197,8 @@ The intended setup is a single-user development VM or a machine where you are th
 Known gaps:
 
 - **The ChatGPT app** listed dos-win-mcp among its MCP servers after **Connect**, but no ChatGPT conversation has been shown calling dos-win-mcp's tools.
+- **OpenCode Desktop needs a model that accepts images.** With a text-only model selected, OpenCode replaces every screenshot in a tool result with an error line before the model sees it, so the model gets only the list of controls. That is OpenCode's behaviour, and no dos-win-mcp setting changes it.
+- **OpenCode Desktop and setup.** OpenCode's background server keeps dos-win-mcp open after the OpenCode window is closed. Setup takes dos-win-mcp out of OpenCode's settings while it upgrades or uninstalls, and an upgrade puts it back. This has been run with a stand-in for OpenCode's server, not yet with OpenCode itself.
 - **Built-in computer use.** The **Agents** page can turn the built-in computer use of Claude Desktop and the ChatGPT app off or on. Claude Desktop's switch was shown in testing but not turned off and on.
 - **Slow UI Automation.** Revit's project window answers UI Automation too slowly to list in full. `observe` returns its screenshot with the controls it reached in four seconds; click the ribbon and canvas by `x` and `y`.
 - **One call at a time.** A call that arrives while another is using the desktop gets `busy` and does not start.

@@ -189,6 +189,8 @@ public static class TrayStrings
 
     public static string Agent_ConnectsAfterRestart => Get(nameof(Agent_ConnectsAfterRestart));
 
+    public static string Agent_ConnectsWhenOpen => Get(nameof(Agent_ConnectsWhenOpen));
+
     public static string Agent_Connected => Get(nameof(Agent_Connected));
 
     public static string Agent_Manual => Get(nameof(Agent_Manual));
@@ -198,6 +200,10 @@ public static class TrayStrings
     public static string AgentHint_NotConnected(object? arg0) => Format(nameof(AgentHint_NotConnected), arg0);
 
     public static string AgentHint_Restart(object? arg0) => Format(nameof(AgentHint_Restart), arg0);
+
+    public static string AgentHint_WhenOpen(object? arg0) => Format(nameof(AgentHint_WhenOpen), arg0);
+
+    public static string AgentHint_CannotConnect(object? arg0) => Format(nameof(AgentHint_CannotConnect), arg0);
 
     public static string AgentHint_Connected(object? arg0) => Format(nameof(AgentHint_Connected), arg0);
 

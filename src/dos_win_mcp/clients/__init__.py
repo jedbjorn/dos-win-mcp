@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import claude, codex, snippets
+from . import claude, codex, opencode, snippets
 from . import builtin_computer_use as _computer_use
 from .common import MANUAL_ONLY, UNKNOWN_CLIENT, WRITE_FAILED, ClientError, state_dir
 from .presence import Presence, recent_names
@@ -32,6 +32,8 @@ class _Spec:
     disconnect: Callable[[], tuple[str, bool]]
     names: Callable[[str], bool]
     snippet: Callable[[], str]
+    # False for an app that loads a registration while it runs: the tray then does not say "after restart".
+    needs_restart: bool = True
 
 
 def _codex_spec(client_id: str) -> _Spec:
@@ -70,6 +72,17 @@ _CLIENTS: dict[str, _Spec] = {
     ),
     "chatgpt-desktop": _codex_spec("chatgpt-desktop"),
     "codex-cli": _codex_spec("codex-cli"),
+    opencode.CLIENT_ID: _Spec(
+        opencode.NAME,
+        opencode.RESTART,
+        opencode.installed,
+        opencode.status,
+        opencode.connect,
+        opencode.disconnect,
+        lambda name: name in opencode.CLIENT_NAMES,
+        snippets.opencode,
+        needs_restart=False,
+    ),
 }
 OTHER = "other"
 CLIENT_IDS = (*_CLIENTS, OTHER)
@@ -87,6 +100,8 @@ def _other() -> dict[str, Any]:
         "computer_use": "unknown",
         "manual_snippet": snippets.other(),
         "detail": "",
+        "needs_restart": True,
+        "can_connect": False,
     }
 
 
@@ -104,10 +119,13 @@ def _client(client_id: str, names: list[str], error: ClientError | None = None) 
         "computer_use": "unknown",
         "manual_snippet": "",
         "detail": "",
+        # Added after 0.3.0; a reader that does not know them loses nothing it had.
+        "needs_restart": spec.needs_restart,  # whether the app must be restarted to load a registration
+        "can_connect": False,  # whether Connect can work: the app is installed, and not too old (see detail)
     }
     issue = error
     try:
-        row["installed"] = spec.installed()
+        row["installed"] = row["can_connect"] = spec.installed()
         if row["installed"]:
             row.update(spec.status())
             row["computer_use"] = _computer_use.state(client_id)
@@ -201,7 +219,7 @@ def uninstall() -> dict[str, Any]:
     Problems are listed and also written to ``%LOCALAPPDATA%\\dos-win-mcp-uninstall.log``,
     beside the state folder so it survives that folder's removal.
     """
-    issues = [*claude.uninstall(), *codex.uninstall()]
+    issues = [*claude.uninstall(), *codex.uninstall(), *opencode.uninstall()]
     report = None
     if issues:
         text = "\n".join([
@@ -224,4 +242,46 @@ def uninstall() -> dict[str, Any]:
     return {"ok": not issues, "issues": issues, "report": report}
 
 
-__all__ = ["CLIENT_IDS", "computer_use", "connect", "disconnect", "list_clients", "uninstall"]
+def _out_of_the_way(step: Callable[[], tuple[list[Path], list[ClientError]]], done: str, nothing: str) -> dict[str, Any]:
+    try:
+        paths, problems = step()
+    except (ClientError, OSError) as exc:
+        paths, problems = [], [exc if isinstance(exc, ClientError) else ClientError(
+            f"Could not update {opencode.NAME}'s settings: {exc}.", WRITE_FAILED)]
+    issues = [problem.message for problem in problems]
+    result: dict[str, Any] = {"ok": not issues}
+    if problems:
+        result["error"] = problems[0].code
+    return {
+        **result,
+        "changed": bool(paths),
+        "files": [str(path) for path in paths],
+        "issues": issues,
+        "message": " ".join(issues) or (done if paths else nothing),
+    }
+
+
+def suspend() -> dict[str, Any]:
+    """Take dos-win-mcp out of the apps that keep it open after they are quit; what setup runs first.
+
+    That is OpenCode, whose background server outlives its window. ``changed`` says whether any
+    file changed and ``files`` which. :func:`resume` puts each registration back as it was.
+    """
+    return _out_of_the_way(
+        opencode.suspend,
+        f"Took dos-win-mcp out of {opencode.NAME}'s settings until setup has finished. "
+        "OpenCode closes it within a few seconds.",
+        f"dos-win-mcp is not registered with {opencode.NAME}.",
+    )
+
+
+def resume() -> dict[str, Any]:
+    """Put back what :func:`suspend` took out; what setup runs last, or when it gives up."""
+    return _out_of_the_way(
+        opencode.resume,
+        f"Put dos-win-mcp back in {opencode.NAME}'s settings as it was.",
+        "Nothing was waiting to be put back.",
+    )
+
+
+__all__ = ["CLIENT_IDS", "computer_use", "connect", "disconnect", "list_clients", "resume", "suspend", "uninstall"]

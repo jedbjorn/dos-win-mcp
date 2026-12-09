@@ -99,6 +99,17 @@ public class BackendJsonTests
     }
 
     [Fact]
+    public void Client_fields_added_after_0_3_0_default_to_what_was_true_before()
+    {
+        var before = BackendJson.Client(Obj("""{"id": "claude-desktop", "installed": true}"""));
+        Assert.True(before.NeedsRestart && before.CanConnect);
+        var now = BackendJson.Client(Obj("""{"id": "opencode-desktop", "installed": true, "needs_restart": false, "can_connect": false, "detail": "Too old."}"""));
+        Assert.False(now.NeedsRestart);
+        Assert.False(now.CanConnect);
+        Assert.Equal("Too old.", now.Detail);
+    }
+
+    [Fact]
     public void Client_name_falls_back_to_id() =>
         Assert.Equal("codex-cli", BackendJson.Client(Obj("""{"id": "codex-cli"}""")).Name);
 

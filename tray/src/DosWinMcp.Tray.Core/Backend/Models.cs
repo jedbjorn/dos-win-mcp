@@ -70,7 +70,12 @@ public sealed record ClientInfo(
     string RestartHint,
     ComputerUseState ComputerUse,
     string ManualSnippet,
-    string Detail);
+    string Detail,
+    // Both were added to the row after 0.3.0; an older backend that sends neither reads as before.
+    /// <summary>False for an app that loads the registration while it runs (OpenCode): nothing to restart.</summary>
+    bool NeedsRestart = true,
+    /// <summary>False when Connect cannot work, such as a version too old; <see cref="Detail"/> says why.</summary>
+    bool CanConnect = true);
 
 /// <summary><c>clients connect</c> / <c>clients disconnect</c>.</summary>
 public sealed record ClientActionResult(ClientInfo? Client, string Message, bool RestartNeeded);

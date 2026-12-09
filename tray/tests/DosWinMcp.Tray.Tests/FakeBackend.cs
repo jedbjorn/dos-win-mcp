@@ -45,8 +45,9 @@ public sealed class FakeBackend : IBackend
     }
 
     public static ClientInfo Client(string id, string name, bool installed = true, bool registered = false, bool connected = false,
-                                    ComputerUseState computerUse = ComputerUseState.Unknown, string snippet = "", string hint = "") =>
-        new(id, name, installed, registered, connected, hint, computerUse, snippet, "");
+                                    ComputerUseState computerUse = ComputerUseState.Unknown, string snippet = "", string hint = "",
+                                    string detail = "", bool needsRestart = true, bool canConnect = true) =>
+        new(id, name, installed, registered, connected, hint, computerUse, snippet, detail, needsRestart, canConnect);
 
     // ----- CLI -----
 

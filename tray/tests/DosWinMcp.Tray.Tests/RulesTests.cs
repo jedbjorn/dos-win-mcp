@@ -46,6 +46,40 @@ public class AgentRulesTests
     }
 
     [Fact]
+    public void An_app_that_loads_the_change_while_it_runs_is_not_said_to_need_a_restart()
+    {
+        const string hint = "OpenCode loads the change by itself within a few seconds. If it does not, type /reload in OpenCode.";
+        var c = FakeBackend.Client("opencode-desktop", "OpenCode Desktop", registered: true, hint: hint, needsRestart: false);
+        Assert.Equal(AgentState.ConnectsWhenOpen, AgentRules.StateOf(c));
+        var text = AgentRules.StateText(AgentRules.StateOf(c)) + " " + AgentRules.Hint(c);
+        Assert.DoesNotContain("after restart", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("next time it starts", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("without a restart", text);
+        Assert.EndsWith(hint, AgentRules.Hint(c));
+        Assert.True(AgentRules.CanDisconnect(c));
+        Assert.Equal(AgentState.Connected, AgentRules.StateOf(c with { Connected = true }));
+        // Every other app, and a backend from before the field existed, reads as it did.
+        Assert.Equal(AgentState.ConnectsAfterRestart, AgentRules.StateOf(c with { NeedsRestart = true }));
+    }
+
+    [Fact]
+    public void An_app_too_old_to_connect_gets_the_reason_and_no_Connect_button()
+    {
+        const string why = "OpenCode Desktop 1.14.3 is installed. dos-win-mcp works with OpenCode Desktop 2 and later. Update OpenCode, then connect.";
+        var old = FakeBackend.Client("opencode-desktop", "OpenCode Desktop", detail: why, needsRestart: false, canConnect: false);
+        Assert.Equal(AgentState.NotConnected, AgentRules.StateOf(old));
+        Assert.False(AgentRules.CanConnect(old));
+        Assert.False(AgentRules.CanDisconnect(old));
+        Assert.Equal(why, AgentRules.Hint(old));
+        Assert.DoesNotContain("Connect it", AgentRules.Hint(old with { Detail = "" }));
+        Assert.Contains("OpenCode Desktop", AgentRules.Hint(old with { Detail = "" }));
+        // The same app once it is updated.
+        var current = old with { CanConnect = true, Detail = "" };
+        Assert.True(AgentRules.CanConnect(current));
+        Assert.Contains("Connect it", AgentRules.Hint(current));
+    }
+
+    [Fact]
     public void Computer_use()
     {
         Assert.True(AgentRules.ShowsComputerUse(FakeBackend.Client("claude-desktop", "Claude Desktop")));
@@ -54,6 +88,8 @@ public class AgentRulesTests
         Assert.False(AgentRules.ShowsComputerUse(FakeBackend.Client("codex-cli", "Codex")));
         // Claude Code reports off on Windows and refuses "on": no line.
         Assert.False(AgentRules.ShowsComputerUse(FakeBackend.Client("claude-code", "Claude Code", computerUse: ComputerUseState.Off)));
+        // OpenCode Desktop has no computer use of its own: no line, so no switch.
+        Assert.False(AgentRules.ShowsComputerUse(FakeBackend.Client("opencode-desktop", "OpenCode Desktop", computerUse: ComputerUseState.Off)));
         Assert.Equal(ComputerUseAction.Off, AgentRules.ComputerUseButton(ComputerUseState.On));
         Assert.Equal(ComputerUseAction.On, AgentRules.ComputerUseButton(ComputerUseState.Off));
         Assert.Equal(ComputerUseAction.Status, AgentRules.ComputerUseButton(ComputerUseState.Unknown));
@@ -86,6 +122,7 @@ public class AgentRulesTests
     [InlineData("claude-code", "Claude Code")]
     [InlineData("codex-mcp-client", "Codex")]
     [InlineData("codex_cli_rs", "Codex")]
+    [InlineData("opencode", "OpenCode")]
     [InlineData("local-agent-mode-dos-win-mcp", "Claude Desktop")]
     [InlineData("unknown", "Direct connection")]
     [InlineData("my-agent", "my-agent")]

@@ -17,6 +17,9 @@ from pathlib import Path
 from .common import ClientError
 
 DESKTOP_CONFIG = "claude_desktop_config.json"
+# OpenCode reads both from its configuration folder, in this order; the later one wins a clash.
+OPENCODE_CONFIGS = ("opencode.json", "opencode.jsonc")
+UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
 
 
 def desktop_folders() -> list[Path]:
@@ -115,3 +118,67 @@ def codex_requirements() -> Path | None:
     except FileNotFoundError:
         pass
     return Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "OpenAI/Codex/requirements.toml"
+
+
+def opencode_config_dir() -> Path:
+    """OpenCode's configuration folder for this user, shared by its desktop app and its CLI.
+
+    ``OPENCODE_CONFIG_DIR`` when set, else ``opencode`` under ``XDG_CONFIG_HOME`` or
+    ``~\\.config``. OpenCode uses that layout on Windows too, not ``%APPDATA%``.
+    """
+    folder = os.environ.get("OPENCODE_CONFIG_DIR")
+    if folder:
+        return Path(folder).expanduser().absolute()
+    base = os.environ.get("XDG_CONFIG_HOME")
+    return (Path(base) if base else Path.home() / ".config").expanduser().absolute() / "opencode"
+
+
+def is_opencode_desktop(name: object, publisher: object) -> bool:
+    """Whether an entry in Windows' list of installed apps is the OpenCode desktop app.
+
+    Its installer lists it as ``OpenCode <version>`` (``OpenCode Beta <version>`` for the beta
+    channel) from the publisher ``OpenCode``. The version is read from the entry, never matched.
+    """
+    if not isinstance(name, str) or not isinstance(publisher, str):
+        return False
+    return publisher.strip().casefold() == "opencode" and name.strip().casefold().split(" ")[0] == "opencode"
+
+
+def opencode_desktop_versions() -> list[str]:
+    """The version of every OpenCode desktop install Windows lists, for this user or for all users.
+
+    From the uninstall entries in the registry, so no install folder is assumed: the entry is the
+    same wherever the app was put. A version the installer did not record is ``""``.
+    """
+    if sys.platform != "win32":
+        return []
+    winreg = import_module("winreg")
+    found: dict[tuple[int, int, str], str] = {}
+    hives = (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE)
+    views = (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY)
+    for hive in hives:
+        for view in views:
+            try:
+                root = winreg.OpenKey(hive, UNINSTALL_KEY, 0, winreg.KEY_READ | view)
+            except OSError:
+                continue
+            with root:
+                for index in range(winreg.QueryInfoKey(root)[0]):
+                    try:
+                        name = winreg.EnumKey(root, index)
+                        with winreg.OpenKey(root, name, 0, winreg.KEY_READ | view) as key:
+                            values = {}
+                            for field in ("DisplayName", "Publisher", "DisplayVersion"):
+                                try:
+                                    values[field] = winreg.QueryValueEx(key, field)[0]
+                                except OSError:
+                                    values[field] = None
+                    except OSError:
+                        continue
+                    if is_opencode_desktop(values["DisplayName"], values["Publisher"]):
+                        version = values["DisplayVersion"]
+                        # HKCU has one view, so the same entry is seen twice there. HKLM has two, and
+                        # a key of one name in each is two installs.
+                        shown = view if hive == winreg.HKEY_LOCAL_MACHINE else 0
+                        found[(hive, shown, name)] = version if isinstance(version, str) else ""
+    return list(found.values())

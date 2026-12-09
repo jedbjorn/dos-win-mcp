@@ -42,14 +42,24 @@ public class CapturedOutputTests
     public void Clients_list()
     {
         var clients = BackendJson.ClientList(Captured("clients-list.json"));
-        Assert.Equal(["claude-desktop", "claude-code", "chatgpt-desktop", "codex-cli", "other"], clients.Select(c => c.Id));
+        Assert.Equal(["claude-desktop", "claude-code", "chatgpt-desktop", "codex-cli", "opencode-desktop", "other"], clients.Select(c => c.Id));
         var claude = clients[0];
         Assert.True(claude.Installed && claude.Registered);
         Assert.Equal(ComputerUseState.Off, claude.ComputerUse);
         Assert.Contains("File > Exit", claude.RestartHint);
         Assert.Contains("Registered through ChatGPT Desktop", clients[3].Detail);
-        Assert.Contains("\"attach\"", clients[4].ManualSnippet);
-        Assert.Equal(ComputerUseState.Unknown, clients[4].ComputerUse);
+        var opencode = clients[4];
+        Assert.True(opencode.Installed && opencode.Registered);
+        Assert.Equal(ComputerUseState.Off, opencode.ComputerUse);
+        Assert.Contains("/reload", opencode.RestartHint);
+        Assert.False(opencode.NeedsRestart);
+        Assert.Equal(AgentState.ConnectsWhenOpen, AgentRules.StateOf(opencode));
+        Assert.True(claude.NeedsRestart && claude.CanConnect && opencode.CanConnect);
+        Assert.Equal(AgentState.ConnectsAfterRestart, AgentRules.StateOf(claude));
+        Assert.False(clients[5].CanConnect);
+        Assert.False(AgentRules.ShowsComputerUse(opencode));
+        Assert.Contains("\"attach\"", clients[5].ManualSnippet);
+        Assert.Equal(ComputerUseState.Unknown, clients[5].ComputerUse);
     }
 
     [Fact]

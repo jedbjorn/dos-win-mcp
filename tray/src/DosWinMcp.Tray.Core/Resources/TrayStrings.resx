@@ -93,11 +93,14 @@
   <data name="Agent_NotInstalled" xml:space="preserve"><value>Not installed</value></data>
   <data name="Agent_NotConnected" xml:space="preserve"><value>Not connected</value></data>
   <data name="Agent_ConnectsAfterRestart" xml:space="preserve"><value>Connected after restart</value></data>
+  <data name="Agent_ConnectsWhenOpen" xml:space="preserve"><value>Connects when open</value></data>
   <data name="Agent_Connected" xml:space="preserve"><value>Connected</value></data>
   <data name="Agent_Manual" xml:space="preserve"><value>Set up by hand</value></data>
   <data name="AgentHint_NotInstalled" xml:space="preserve"><value>{0} is not installed on this computer.</value></data>
   <data name="AgentHint_NotConnected" xml:space="preserve"><value>{0} is installed. Connect it to let it use dos-win-mcp.</value></data>
   <data name="AgentHint_Restart" xml:space="preserve"><value>{0} is set up. It connects the next time it starts.</value></data>
+  <data name="AgentHint_WhenOpen" xml:space="preserve"><value>{0} is set up. It connects by itself while it is open, without a restart.</value></data>
+  <data name="AgentHint_CannotConnect" xml:space="preserve"><value>{0} is installed, but this version of it cannot be connected.</value></data>
   <data name="AgentHint_Connected" xml:space="preserve"><value>{0} is using dos-win-mcp now.</value></data>
   <data name="AgentHint_Manual" xml:space="preserve"><value>For another app, or for an agent on another computer that reaches this one over SSH: copy these settings into its MCP configuration.</value></data>
   <data name="Agent_ConnectedMessage" xml:space="preserve"><value>{0} is set up.</value></data>

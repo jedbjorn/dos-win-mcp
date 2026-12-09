@@ -24,6 +24,7 @@ from tomlkit.container import OutOfOrderTableProxy
 from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import InlineTable, Table
 
+from . import jsonc
 from .common import SERVER_NAME, UNREADABLE, ClientError, toml_loads
 
 MISSING = object()
@@ -156,6 +157,16 @@ def write(path: Path, before: bytes | None, after: bytes, *, backup: bool = True
             temporary.unlink(missing_ok=True)
 
 
+def delete(path: Path, before: bytes) -> None:
+    """Delete *path* while it still holds *before*, refusing if someone else changed it."""
+    if read(path) != before:
+        raise ClientError(f"{path} changed while registering. Close the client and retry.")
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise ClientError(f"Could not delete {path}. Close the client and check file access before retrying.") from exc
+
+
 def remove_backup(path: Path) -> None:
     """Delete the copy an earlier Connect kept beside *path*; it may hold our entry."""
     with suppress(FileNotFoundError):
@@ -222,3 +233,99 @@ class CodexConfig:
         if self.original and self.original.startswith(b"\xef\xbb\xbf"):
             updated = b"\xef\xbb\xbf" + updated
         return updated
+
+
+OPENCODE_SERVER = ["mcp", "servers", SERVER_NAME]
+
+
+class OpenCodeConfig:
+    """``opencode.json`` or ``opencode.jsonc``, edited in place so comments, order and layout stay.
+
+    Our server is ``mcp.servers.dos-win-mcp``. Only its characters change: see :mod:`jsonc`.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.original = read(path)
+        try:
+            self.text = (self.original or b"").decode("utf-8-sig")
+            self.data = jsonc.loads(self.text)
+            if self.data is None:
+                if self.text.strip():
+                    raise ValueError("comments but no value")
+                self.data = {}
+            if not isinstance(self.data, dict):
+                raise ValueError("not an object")
+            servers = self.data
+            for key in OPENCODE_SERVER[:-1]:
+                servers = servers.get(key, {})
+                if not isinstance(servers, dict):
+                    raise ValueError(f"{key} must be an object")
+            self.entry = servers.get(SERVER_NAME, MISSING)
+        except (ValueError, RecursionError) as exc:  # JsoncError and UnicodeDecodeError are ValueErrors
+            raise ClientError(
+                f"Could not read MCP settings in {path} ({exc}). It was left as it is.",
+                UNREADABLE,
+                snippet=True,
+            ) from exc
+
+    def edit(self, entry: dict[str, Any] | None) -> bytes:
+        """The file with our server set to *entry*, or removed when ``None``.
+
+        An entry that is already there keeps its place: only the keys that differ are written,
+        so the other keys, and any comment between them, stay.
+        """
+        try:
+            text = self._edited(entry)
+            # The edit is a splice of text. Read it back, and refuse a result that says anything else.
+            if _pruned(jsonc.loads(text)) != _pruned(self._expected(entry)):
+                raise ValueError("the edit did not read back as intended")
+            # Inside the try: an escape such as "\ud800" is a character UTF-8 cannot hold (a ValueError too).
+            updated = text.encode("utf-8")
+        except (ValueError, RecursionError) as exc:
+            raise ClientError(
+                f"Could not edit {self.path} safely ({exc}). It was left as it is.",
+                UNREADABLE,
+                snippet=True,
+            ) from exc
+        if self.original and self.original.startswith(b"\xef\xbb\xbf"):
+            updated = b"\xef\xbb\xbf" + updated
+        return updated
+
+    def _edited(self, entry: dict[str, Any] | None) -> str:
+        text = self.text
+        if entry is None:
+            text = jsonc.remove(text, OPENCODE_SERVER)
+            for depth in (2, 1):  # an "mcp" or "servers" we emptied goes too, unless it holds a comment
+                text = jsonc.remove_if_empty(text, OPENCODE_SERVER[:depth])
+            return text
+        if not isinstance(self.entry, dict):
+            return jsonc.set_value(text, OPENCODE_SERVER, entry)
+        for key in self.entry:
+            if key not in entry:
+                text = jsonc.remove(text, [*OPENCODE_SERVER, key])
+        for key, value in entry.items():
+            if key not in self.entry or self.entry[key] != value:
+                text = jsonc.set_value(text, [*OPENCODE_SERVER, key], value)
+        return text
+
+    def _expected(self, entry: dict[str, Any] | None) -> dict[str, Any]:
+        data = jsonc.loads(self.text) or {}
+        servers = data.setdefault("mcp", {}).setdefault("servers", {})
+        if entry is None:
+            servers.pop(SERVER_NAME, None)
+        else:
+            servers[SERVER_NAME] = entry
+        return data
+
+
+def _pruned(data: Any) -> Any:
+    """*data* without an empty ``mcp.servers`` or ``mcp``, which an edit may leave or take."""
+    if isinstance(data, dict) and isinstance(data.get("mcp"), dict):
+        mcp = dict(data["mcp"])
+        if mcp.get("servers") == {}:
+            del mcp["servers"]
+        data = {**data, "mcp": mcp}
+        if not mcp:
+            del data["mcp"]
+    return data

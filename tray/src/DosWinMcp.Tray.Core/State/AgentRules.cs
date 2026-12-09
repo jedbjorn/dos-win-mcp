@@ -15,6 +15,9 @@ public enum AgentState
     /// <summary>Set up (registered) but not seen yet: it connects once the app is restarted or next opened.</summary>
     ConnectsAfterRestart,
 
+    /// <summary>Set up but not seen yet, in an app that loads the change while it runs: it connects whenever it is open.</summary>
+    ConnectsWhenOpen,
+
     Connected,
 
     /// <summary>The <c>other</c> entry: settings to copy into an app the tray does not know.</summary>
@@ -33,7 +36,7 @@ public static class AgentRules
         ArgumentNullException.ThrowIfNull(c);
         if (c.Id == OtherId) return AgentState.Manual;
         if (c.Connected) return AgentState.Connected;
-        if (c.Registered) return AgentState.ConnectsAfterRestart;
+        if (c.Registered) return c.NeedsRestart ? AgentState.ConnectsAfterRestart : AgentState.ConnectsWhenOpen;
         return c.Installed ? AgentState.NotConnected : AgentState.NotInstalled;
     }
 
@@ -42,13 +45,17 @@ public static class AgentRules
         AgentState.NotInstalled => TrayStrings.Agent_NotInstalled,
         AgentState.NotConnected => TrayStrings.Agent_NotConnected,
         AgentState.ConnectsAfterRestart => TrayStrings.Agent_ConnectsAfterRestart,
+        AgentState.ConnectsWhenOpen => TrayStrings.Agent_ConnectsWhenOpen,
         AgentState.Connected => TrayStrings.Agent_Connected,
         AgentState.Manual => TrayStrings.Agent_Manual,
         _ => "",
     };
 
-    /// <summary>Connect: the app is installed here and dos-win-mcp is not in its settings yet.</summary>
-    public static bool CanConnect(ClientInfo c) => c.Id != OtherId && c.Installed && !c.Registered;
+    /// <summary>
+    /// Connect: the app is installed here, dos-win-mcp is not in its settings yet, and the backend does not say that
+    /// Connect cannot work (a version of the app that is too old).
+    /// </summary>
+    public static bool CanConnect(ClientInfo c) => c.Id != OtherId && c.Installed && !c.Registered && c.CanConnect;
 
     /// <summary>Disconnect: dos-win-mcp is in its settings.</summary>
     public static bool CanDisconnect(ClientInfo c) => c.Id != OtherId && c.Registered;
@@ -60,10 +67,15 @@ public static class AgentRules
     public static string Hint(ClientInfo c) => StateOf(c) switch
     {
         AgentState.NotInstalled => TrayStrings.AgentHint_NotInstalled(c.Name),
+        // No Connect button: say why instead of inviting a click. The backend's sentence names the version.
+        AgentState.NotConnected when !c.CanConnect => c.Detail.Length > 0 ? c.Detail : TrayStrings.AgentHint_CannotConnect(c.Name),
         AgentState.NotConnected => TrayStrings.AgentHint_NotConnected(c.Name),
         AgentState.ConnectsAfterRestart => c.RestartHint.Length > 0
             ? TrayStrings.AgentHint_Restart(c.Name) + " " + c.RestartHint
             : TrayStrings.AgentHint_Restart(c.Name),
+        AgentState.ConnectsWhenOpen => c.RestartHint.Length > 0
+            ? TrayStrings.AgentHint_WhenOpen(c.Name) + " " + c.RestartHint
+            : TrayStrings.AgentHint_WhenOpen(c.Name),
         AgentState.Connected => TrayStrings.AgentHint_Connected(c.Name),
         AgentState.Manual => TrayStrings.AgentHint_Manual,
         _ => "",
@@ -71,7 +83,8 @@ public static class AgentRules
 
     /// <summary>
     /// The computer-use line is shown for an installed app with a built-in feature to turn off (Claude Desktop, ChatGPT).
-    /// Claude Code reports it off on Windows and refuses "on" (<c>not_supported</c>), so it gets no line.
+    /// Claude Code reports it off on Windows and refuses "on" (<c>not_supported</c>), so it gets no line. OpenCode
+    /// Desktop has none at all and reports the same.
     /// </summary>
     public static bool ShowsComputerUse(ClientInfo c) =>
         c.Installed && BuiltInComputerUse.Contains(c.Id);
@@ -128,6 +141,8 @@ public static class AgentRules
             "claude-code" or "claude code" => "Claude Code",
             "codex-mcp-client" or "codex" or "codex-cli" or "codex_cli_rs" => "Codex",
             "chatgpt" or "chatgpt-desktop" or "openai-codex" => "ChatGPT",
+            // OpenCode's desktop app and its CLI give the same name.
+            "opencode" or "opencode-desktop" => "OpenCode",
             // Calls from a program that talks HTTP to the service directly, without `dos-win-mcp attach`.
             "unknown" => TrayStrings.Client_Direct,
             _ => client.Trim(),
