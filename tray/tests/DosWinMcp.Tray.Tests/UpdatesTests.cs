@@ -135,6 +135,20 @@ public class ReleaseVersionTests
     }
 
     [Fact]
+    public void A_release_candidates_tray_is_older_than_its_release()
+    {
+        var rc = ReleaseVersion.TryParseInstalled("0.5.0-rc.2")!.Value;
+        Assert.Equal("0.5.0-rc.2", rc.ToString());
+        Assert.True(U.V("0.5.0") > rc);
+        Assert.True(rc > U.V("0.4.9"));
+        Assert.True(rc > ReleaseVersion.TryParseInstalled("0.5.0-rc.1")!.Value);
+        Assert.Null(ReleaseVersion.TryParseTag("v0.5.0-rc.2"));
+        Assert.True(new UpdateState { Latest = U.V("0.5.0") }.ShouldAnnounce(rc));
+        Assert.False(new UpdateState { Latest = U.V("0.4.9") }.ShouldAnnounce(rc));
+        Assert.True(ReleaseChecks.Newer(U.V("0.5.0"), rc).Passed);
+    }
+
+    [Fact]
     public void Versions_compare_by_number_not_text()
     {
         Assert.True(U.V("0.10.0") > U.V("0.9.9"));

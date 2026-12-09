@@ -36,6 +36,16 @@ def _build_script():
     return module
 
 
+def test_a_release_candidate_tag_stamps_its_suffix_into_the_tray_version():
+    build = _build_script()
+    assert build.tray_version_args("0.5.0", None) == ["-p:Version=0.5.0"]
+    assert build.tray_version_args("0.5.0", "v0.5.0") == ["-p:Version=0.5.0"]
+    assert build.tray_version_args("0.5.0", "v0.5.0-rc.2") == ["-p:Version=0.5.0", "-p:InformationalVersion=0.5.0-rc.2"]
+    assert build.tray_version_args("0.5.0", "v0.4.0-rc.2") == ["-p:Version=0.5.0"]
+    assert build.tray_version_args("0.5.0", "v0.5.0-rc.2; x") == ["-p:Version=0.5.0"]
+    assert build.tray_version_args("0.0.0-dev", "v0.0.0-dev-rc.1") == []
+
+
 def test_the_release_wheel_is_built_from_a_copy_with_the_licence(tmp_path):
     build = _build_script()
     assert "LICENSE" in build.project()["license-files"]

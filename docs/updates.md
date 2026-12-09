@@ -8,7 +8,7 @@ With **Check for updates automatically** on, which is the default, the app check
 
 Turn the setting off on the **Settings** page, in the **Updates** panel. With it off, the app contacts nothing until you click **Check now** or **Check for updates**.
 
-The app considers full releases only. Pre-releases (`v0.5.0-rc.1`) are never offered.
+The app considers full releases only. Pre-releases (`v0.5.0-rc.1`) are never offered. An app installed from a pre-release reports its version as `0.5.0-rc.1` and counts as older than `0.5.0`, so it is offered that release once it is published.
 
 A check that fails, for example with no network, writes one line to the app's log and shows "Couldn't check" with the reason in the **Updates** panel. It opens no dialog and shows no notification. The app tries again at the next check. **Up to date** appears only when the most recent check succeeded within the last day. The app remembers a failed check when it starts again.
 
