@@ -349,6 +349,8 @@ public static class TrayStrings
 
     public static string Notify_UpdateText => Get(nameof(Notify_UpdateText));
 
+    public static string Notify_UpdateProblem(object? arg0) => Format(nameof(Notify_UpdateProblem), arg0);
+
     public static string Updates_Heading => Get(nameof(Updates_Heading));
 
     public static string Updates_Installed => Get(nameof(Updates_Installed));

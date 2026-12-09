@@ -41,8 +41,9 @@ When setup has finished, the app opens again on the **Updates** panel with the r
 | Installed, but a step failed | Setup installed the new version, but a service or agent step failed. The panel names setup's log; its lines that start with `ERROR:` say which step |
 | Not updated: its files were in use | Something still had dos-win-mcp's files open, so setup changed nothing. Usually that is an agent: quit the agents and click **Update** again. The panel names setup's log, which says what held the files |
 | Not updated | Setup stopped with another exit code, or the installer was refused when it was about to run. The panel gives the reason and the log |
+| Setup didn't finish within 30 minutes | The updater stopped waiting and left setup running. The panel names setup's log; check **Settings > Apps** for the installed version |
 
-The result is shown once. To update by hand instead, run the newer `dos-win-mcp-setup.exe` as described in [Upgrade](install.md#upgrade).
+The result is shown in the panel until the app quits. If the app was started at sign-in with no window, a notification tells you instead, and clicking it opens the panel. To update by hand instead, run the newer `dos-win-mcp-setup.exe` as described in [Upgrade](install.md#upgrade).
 
 ## What it sends
 
@@ -70,6 +71,7 @@ Everything is under `%LOCALAPPDATA%\dos-win-mcp`:
 | `updates\cache\<version>\` | The downloaded installer and `verified.json`, its recorded SHA-256 |
 | `updates\updater\` | A copy of the app that runs setup while the app's own files are replaced |
 | `updates\logs\setup-<version>-<time>.log` | Setup's log for each update |
+| `updates\result.json` | The updater's result, until the app that starts next has read it |
 | `tray.log` | The app's log: checks, downloads, refusals and the updater's lines |
 
 The app removes the updater copy, the installers of versions that are not newer than itself, and all but the newest five setup logs two minutes after it starts. Uninstalling dos-win-mcp removes the `updates` folder, also when you keep the rest of `%LOCALAPPDATA%\dos-win-mcp`.

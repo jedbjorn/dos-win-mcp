@@ -60,6 +60,7 @@ internal sealed class TrayHost : ITrayHost, IDisposable
     private HttpClient? _http;
     private UpdateService? _updates;
     private ReleaseVersion? _pendingAnnounce;
+    private bool _resultNoticePending;
     private TrayPage _notificationPage = TrayPage.Status;
     private DispatcherTimer? _cleanUp;
 
@@ -268,6 +269,7 @@ internal sealed class TrayHost : ITrayHost, IDisposable
         {
             Log.Information("tray icon added again (Explorer restarted)");
             if (_pendingAnnounce is { } pending) Announce(pending);
+            if (_resultNoticePending) AnnounceResult();
         };
         _icon.Resumed += (_, _) => _updates?.Resumed();
         ShowIcon();
@@ -344,6 +346,8 @@ internal sealed class TrayHost : ITrayHost, IDisposable
         Log.Information("updates: this tray {Version}; {Method}", installed?.ToString() ?? "is a development build",
             method == UpdateMethod.Setup ? "Update runs the release's setup" : "not a setup install in user mode: the release page only");
         _updates.Start();
+        // A tray started hidden (at sign-in) that finds the updater's result opens no window: a notification says it.
+        if (_args.StartHidden && _updates.HasUnpresentedResult) AnnounceResult();
         _cleanUp = new DispatcherTimer(CleanUpDelay, DispatcherPriority.Background, (_, _) =>
         {
             _cleanUp?.Stop();
@@ -372,6 +376,27 @@ internal sealed class TrayHost : ITrayHost, IDisposable
         var shown = _icon.ShowNotification(title, TrayStrings.Notify_UpdateText);
         Log.Information("notification {Shown}: {Title}", shown ? "shown" : "refused by the shell (offered again at the next check)", title);
         if (shown) _updates.MarkAnnounced(version);
+    }
+
+    /// <summary>
+    /// One notification for the updater's result, for a tray that started hidden; clicking it opens Settings, where the
+    /// result shows. It waits for the icon as <see cref="Announce"/> does.
+    /// </summary>
+    private void AnnounceResult()
+    {
+        if (_quitting || _icon is null || _updates?.Current.Result is not { } result) return;
+        if (!_icon.IsShown)
+        {
+            _resultNoticePending = true;
+            return;
+        }
+        _resultNoticePending = false;
+        _notificationPage = TrayPage.Settings;
+        var text = result.Outcome == UpdateOutcome.Installed
+            ? TrayStrings.Updates_ResultInstalled(result.Version)
+            : TrayStrings.Notify_UpdateProblem(result.Version);
+        var shown = _icon.ShowNotification(TrayStrings.Notice_Title, text);
+        Log.Information("notification {Shown}: {Text}", shown ? "shown" : "refused by the shell", text);
     }
 
     /// <summary>The service's port, read now: the install record's (setup's /PORT), else tray.json's, else 8765.</summary>
@@ -454,6 +479,7 @@ internal sealed class TrayHost : ITrayHost, IDisposable
             Log.Information(_iconFailures == 0 ? "tray icon shown" : "tray icon shown after {Retries} retries", _iconFailures);
             _iconFailures = 0;
             if (_pendingAnnounce is { } pending) Announce(pending); // a notification that waited for the icon
+            if (_resultNoticePending) AnnounceResult();
             return;
         }
         if (_iconFailures >= IconRetries.Length)

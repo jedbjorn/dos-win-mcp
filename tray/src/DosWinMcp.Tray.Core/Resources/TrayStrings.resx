@@ -172,6 +172,7 @@
   <data name="Time_Minutes" xml:space="preserve"><value>{0} min {1} s</value></data>
   <data name="Menu_CheckForUpdates" xml:space="preserve"><value>Check for _updates</value></data>
   <data name="Notify_UpdateTitle" xml:space="preserve"><value>dos-win-mcp {0} is available</value></data>
+  <data name="Notify_UpdateProblem" xml:space="preserve"><value>The update to dos-win-mcp {0} did not finish as planned. Click to see what happened.</value></data>
   <data name="Notify_UpdateText" xml:space="preserve"><value>Click to see the update.</value></data>
   <data name="Updates_Heading" xml:space="preserve"><value>Updates</value></data>
   <data name="Updates_Installed" xml:space="preserve"><value>Installed</value></data>
