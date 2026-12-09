@@ -854,6 +854,7 @@ public sealed class SelfUpdateApplyTests : IDisposable
         Assert.Equal(UpdateOutcome.Refused, Result()!.Outcome);
         Assert.Equal(InstallProblem.HashMismatch, Result()!.Problem);
         Assert.Equal("start tray", host.Calls[^1]);
+        Assert.Equal("wait 4242", host.Calls[0]);
     }
 
     [Fact]
@@ -864,6 +865,8 @@ public sealed class SelfUpdateApplyTests : IDisposable
         var host = new FakeUpdaterHost();
         Assert.Equal(SelfUpdateApply.Refused, await Run(elsewhere, host));
         Assert.DoesNotContain(host.Calls, c => c.StartsWith("setup", StringComparison.Ordinal));
+        // A refusal waits for the old tray before it starts the installed one.
+        Assert.Equal(["wait 4242", "start tray"], host.Calls);
     }
 
     [Fact]
@@ -886,7 +889,7 @@ public sealed class SelfUpdateApplyTests : IDisposable
         var host = new FakeUpdaterHost();
         Assert.Equal(SelfUpdateApply.Refused, await Run(Verified(), host, self: U.Ours, setupSignature: U.Unsigned));
         Assert.Equal(InstallProblem.Unsigned, Result()!.Problem);
-        Assert.DoesNotContain(host.Calls, c => c.StartsWith("setup", StringComparison.Ordinal));
+        Assert.Equal(["wait 4242", "start tray"], host.Calls);
     }
 
     [Fact]

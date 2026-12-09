@@ -11,10 +11,11 @@
 //   dos-win-mcp-updater.exe --apply <updates\cache\<version>\dos-win-mcp-setup.exe> --wait-pid <tray pid>
 //
 // and quits. The copy then:
-//   1. accepts only dos-win-mcp-setup.exe in the tray's own cache that the tray verified (verified.json), in its
+//   1. waits (up to a minute) for that pid to exit, if it is a dos-win-mcp tray: before anything else, so that no path
+//      starts the installed tray while the old one still runs
+//   2. accepts only dos-win-mcp-setup.exe in the tray's own cache that the tray verified (verified.json), in its
 //      version's folder, whose SHA256 is still the verified one and whose signature passes the same policy: --apply
 //      runs nothing else, whoever starts it
-//   2. waits (up to a minute) for that pid to exit, if it is a dos-win-mcp tray
 //   3. takes the tray's single-instance mutex, so a tray started meanwhile (the Run value, a click on the Start menu
 //      shortcut, setup's own restart of a tray it closed) exits at once instead of running from the folder being replaced
 //   4. holds the setup against writes, re-hashes it, and runs it: dos-win-mcp-setup.exe /VERYSILENT /SUPPRESSMSGBOXES
@@ -107,6 +108,21 @@ public static class SelfUpdateApply
         log ??= _ => { };
         var folderVersion = VersionFromFolder(setupPath);
         ITrayInstanceClaim? instance = null;
+        // First of all, before any path that ends by starting the installed tray (a refusal included): a tray started
+        // while the old one still runs would only signal it and exit, and the old one is about to quit, leaving none.
+        if (waitPid is { } pid)
+        {
+            try
+            {
+                log($"updater: waiting for the tray (pid {pid}) to exit");
+                if (!host.WaitForTrayExit(pid, TrayExitTimeout))
+                    log($"updater: the tray (pid {pid}) is still running after {TrayExitTimeout.TotalSeconds:0} s; going on (setup closes it)");
+            }
+            catch (Exception ex)
+            {
+                log($"updater: could not wait for the tray (pid {pid}): {ex.Message}; going on");
+            }
+        }
         try
         {
             var (path, record, version, refusal) = Accept(setupPath, paths, log);
@@ -123,13 +139,6 @@ public static class SelfUpdateApply
                 log($"updater: refused: {signed.Problem}: {signed.Detail}");
                 Finish(paths, Refusal(version, signed.Problem, time), host, log, instance);
                 return Refused;
-            }
-
-            if (waitPid is { } pid)
-            {
-                log($"updater: waiting for the tray (pid {pid}) to exit");
-                if (!host.WaitForTrayExit(pid, TrayExitTimeout))
-                    log($"updater: the tray (pid {pid}) is still running after {TrayExitTimeout.TotalSeconds:0} s; going on (setup closes it)");
             }
 
             // While files are replaced, this process holds the tray's single-instance mutex: a tray started meanwhile
