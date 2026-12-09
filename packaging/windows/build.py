@@ -178,6 +178,19 @@ def inventory(stage: Path, version: str, python: str) -> list[str]:
 
 # ---- Tray app -----------------------------------------------------------------------------
 
+def tray_version_args(version: str, tag: str | None) -> list[str]:
+    """The tray's version properties. A release candidate's tag run (DWM_RELEASE_TAG=v<version>-rc.<n>) stamps the
+    suffix into the informational version the tray reports, so that its update check counts it as older than the
+    release <version>; the file version stays numeric."""
+    if not numeric(version):
+        return []
+    args = [f"-p:Version={version}"]
+    match = re.fullmatch(rf"v{re.escape(version)}-(rc\.\d+)", tag or "")
+    if match:
+        args.append(f"-p:InformationalVersion={version}-{match.group(1)}")
+    return args
+
+
 def stage_tray(stage: Path, version: str) -> None:
     if not (ROOT / "tray").is_dir():
         raise BuildError("This checkout has no tray/ folder, so there is no tray app to publish. "
@@ -194,8 +207,7 @@ def stage_tray(stage: Path, version: str) -> None:
     # The whole WPF runtime ships (no trimming); debug symbols do not.
     args = [dotnet, "publish", TRAY_PROJECT, "-c", "Release", "-r", "win-x64", "--self-contained", "true",
             "-p:DebugType=none", "-p:DebugSymbols=false", "-o", stage / "tray", "--nologo"]
-    if numeric(version):
-        args.append(f"-p:Version={version}")
+    args += tray_version_args(version, os.environ.get("DWM_RELEASE_TAG"))
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
     run(*args, env=env)
     tray = stage / "tray"

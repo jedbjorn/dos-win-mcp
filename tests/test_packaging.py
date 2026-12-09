@@ -15,12 +15,35 @@ def test_setup_closes_the_tray_by_the_window_name_the_tray_uses():
     assert f"TrayWindowName = '{tray}';" in setup
 
 
+def test_uninstall_removes_the_tray_updates_folder_and_setup_never_closes_the_updater():
+    setup = (ROOT / "packaging" / "windows" / "setup.iss").read_text(encoding="utf-8")
+    paths = (ROOT / "tray" / "src" / "DosWinMcp.Tray.Core" / "Settings" / "TrayPaths.cs").read_text(encoding="utf-8")
+    updates = re.search(r'UpdatesDir => Path\.Combine\(StateDir, "([^"]+)"\)', paths).group(1)
+    uninstall = setup.split("[UninstallDelete]", 1)[1].split("\n[", 1)[0]
+    assert f'Type: filesandordirs; Name: "{{localappdata}}\\dos-win-mcp\\{updates}"' in uninstall
+    # Setup closes the tray by its exe name; the updater copy runs under another one.
+    tray = re.search(r'ExeName = "([^"]+)"', paths).group(1)
+    updater = re.search(r'UpdaterExeName = "([^"]+)"', paths).group(1)
+    assert tray != updater
+    assert tray in setup and updater not in setup
+
+
 def _build_script():
     pytest.importorskip("tomllib")
     spec = importlib.util.spec_from_file_location("dwm_build", ROOT / "packaging" / "windows" / "build.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_a_release_candidate_tag_stamps_its_suffix_into_the_tray_version():
+    build = _build_script()
+    assert build.tray_version_args("0.5.0", None) == ["-p:Version=0.5.0"]
+    assert build.tray_version_args("0.5.0", "v0.5.0") == ["-p:Version=0.5.0"]
+    assert build.tray_version_args("0.5.0", "v0.5.0-rc.2") == ["-p:Version=0.5.0", "-p:InformationalVersion=0.5.0-rc.2"]
+    assert build.tray_version_args("0.5.0", "v0.4.0-rc.2") == ["-p:Version=0.5.0"]
+    assert build.tray_version_args("0.5.0", "v0.5.0-rc.2; x") == ["-p:Version=0.5.0"]
+    assert build.tray_version_args("0.0.0-dev", "v0.0.0-dev-rc.1") == []
 
 
 def test_the_release_wheel_is_built_from_a_copy_with_the_licence(tmp_path):

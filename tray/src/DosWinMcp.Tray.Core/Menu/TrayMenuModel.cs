@@ -1,6 +1,7 @@
 // Adapted from rst-c src/RST.Core/Tray/TrayMenuModel.cs, same owner.
-// Changes: dos-win-mcp's items (contract "Tray app": Open, Start/Stop service, Pause/Resume agents, Stop current action,
-// Quit), whose texts and enabled state follow the service's state; Win32Text and Chosen are unchanged.
+// Changes: dos-win-mcp's items (contract "Tray app": Open, Check for updates, Start/Stop service, Pause/Resume agents,
+// Stop current action, Quit), whose texts and enabled state follow the service's state; Win32Text and Chosen are
+// unchanged.
 
 using DosWinMcp.Tray.Resources;
 using DosWinMcp.Tray.State;
@@ -18,6 +19,7 @@ public enum TrayMenuCommand
     ResumeAgents = 5,
     StopCurrentAction = 6,
     Quit = 7,
+    CheckForUpdates = 8,
 }
 
 /// <summary>One line of the menu: an item, or a separator (<see cref="TrayMenuCommand.None"/>, no text).</summary>
@@ -31,7 +33,7 @@ public sealed record TrayMenuEntry(TrayMenuCommand Command, string Text, bool En
 public static class TrayMenuModel
 {
     /// <summary>
-    /// Open (the default item, bold); a separator; Start or Stop service; Pause or Resume agents; Stop current action; a
+    /// Open (the default item, bold); Check for updates (always: it checks whatever the setting); a separator; Start or Stop service; Pause or Resume agents; Stop current action; a
     /// separator; Quit. Start shows while the service is down, Stop while it is up; Pause and Resume need the service to
     /// answer; Stop current action needs a call in progress. Nothing is offered while a lifecycle action runs.
     /// </summary>
@@ -47,6 +49,7 @@ public static class TrayMenuModel
         return
         [
             new TrayMenuEntry(TrayMenuCommand.Open, TrayStrings.Menu_Open, IsDefault: true),
+            new TrayMenuEntry(TrayMenuCommand.CheckForUpdates, TrayStrings.Menu_CheckForUpdates),
             TrayMenuEntry.Separator,
             service,
             agents,

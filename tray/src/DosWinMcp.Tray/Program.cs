@@ -1,5 +1,5 @@
 // Adapted from rst-c src/RST.Tray/Program.cs, same owner.
-// Changes: no updater copy; the elevation check runs for every start (RST checked only --startup): as SYSTEM the tray
+// Changes: the updater copy runs dos-win-mcp-setup.exe (Updates/SelfUpdate.cs); the elevation check runs for every start (RST checked only --startup): as SYSTEM the tray
 // exits quietly, elevated through UAC it exits too, and an explicit start says why, so the tray never runs the CLI with
 // administrator rights it was not meant to have.
 //
@@ -7,6 +7,9 @@
 //                                     to show its window, and exit)
 //   dos-win-mcp-tray.exe --startup    start hidden in the notification area (the Run value); if a tray already runs,
 //                                     exit quietly
+//   dos-win-mcp-updater.exe --apply <setup> --wait-pid <pid>
+//                                     the updater copy (only as %LOCALAPPDATA%\dos-win-mcp\updates\updater\
+//                                     dos-win-mcp-updater.exe): runs the verified setup, then starts the installed tray
 //
 // Exit code 0 in every normal case, including a second launch; 1 when it failed; 2 when the icon could not be made.
 
@@ -23,6 +26,8 @@ internal static class Program
     public static int Main(string[] argv)
     {
         var args = TrayArguments.Parse(argv);
+        // The updater copy first: it is not a tray, and claims the tray's mutex only while setup runs.
+        if (args.IsApply) return RunUpdater(args);
         var notes = new List<string>();
 
         // Before the mutex or WPF: a tray started as SYSTEM or elevated is not the user's tray.
@@ -107,6 +112,24 @@ internal static class Program
                 Log.Fatal(ex, "dos-win-mcp tray failed");
                 return 1;
             }
+        }
+    }
+
+    private static int RunUpdater(TrayArguments args)
+    {
+        Log.Configure();
+        try
+        {
+            return Updates.Updater.Run(args);
+        }
+        catch (Exception ex)
+        {
+            Log.Fatal(ex, "dos-win-mcp updater failed");
+            return 1;
+        }
+        finally
+        {
+            Log.CloseAndFlush();
         }
     }
 }

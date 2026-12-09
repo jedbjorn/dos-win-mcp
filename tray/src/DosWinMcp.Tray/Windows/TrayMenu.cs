@@ -25,6 +25,7 @@ namespace DosWinMcp.Tray.Windows;
 internal sealed record TrayMenuActions(
     IReadOnlyList<TrayMenuEntry> Entries,
     Action Open,
+    Action CheckForUpdates,
     Action StartService,
     Action StopService,
     Action PauseAgents,
@@ -186,6 +187,7 @@ internal static class TrayMenu
         switch (command)
         {
             case TrayMenuCommand.Open: actions.Open(); break;
+            case TrayMenuCommand.CheckForUpdates: actions.CheckForUpdates(); break;
             case TrayMenuCommand.StartService: actions.StartService(); break;
             case TrayMenuCommand.StopService: actions.StopService(); break;
             case TrayMenuCommand.PauseAgents: actions.PauseAgents(); break;

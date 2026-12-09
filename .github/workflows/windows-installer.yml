@@ -134,6 +134,12 @@ jobs:
           # SHA256SUMS.txt lists exactly the two published files, and each hash verifies.
           [[ "$(awk '{print $2}' SHA256SUMS.txt | sort | tr '\n' ' ')" == "$(printf '%s\n' dos-win-mcp-setup.exe "$wheel" | sort | tr '\n' ' ')" ]] \
             || { echo "::error::SHA256SUMS.txt does not list exactly the installer and the wheel"; cat SHA256SUMS.txt; exit 1; }
+          # Published trays read this file to update themselves (tray Sha256Sums.cs): every line must be 64
+          # lower-case hex digits, two spaces and a bare file name, with LF endings. Do not change the format,
+          # the asset name dos-win-mcp-setup.exe, or the file name SHA256SUMS.txt.
+          if grep -qvE '^[0-9a-f]{64}  [^/\\ ]+$' SHA256SUMS.txt || grep -q $'\r' SHA256SUMS.txt; then
+            echo "::error::SHA256SUMS.txt has a line that published trays cannot read"; cat -A SHA256SUMS.txt; exit 1
+          fi
           sha256sum -c SHA256SUMS.txt
       - name: Create the release
         env:
@@ -149,3 +155,19 @@ jobs:
           if [[ -s "docs/releases/v$VERSION.md" ]]; then args+=(--notes-file "docs/releases/v$VERSION.md"); else args+=(--generate-notes); fi
           [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease)
           gh "${args[@]}"
+      # Published trays find the update by these names and check GitHub's digest of the installer against
+      # SHA256SUMS.txt (tray ReleaseChecks.cs): the release must carry both assets, and the digest must be there.
+      - name: Check the release as the tray reads it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          expected="sha256:$(awk '$2 == "dos-win-mcp-setup.exe" {print $1}' dist/SHA256SUMS.txt)"
+          release="$(gh api "repos/$GH_REPO/releases/tags/$TAG")"
+          digest="$(jq -r '[.assets[] | select(.name == "dos-win-mcp-setup.exe")] | if length == 1 then .[0].digest else "missing" end' <<<"$release")"
+          sums="$(jq -r '[.assets[] | select(.name == "SHA256SUMS.txt")] | length' <<<"$release")"
+          [[ "$digest" == "$expected" ]] \
+            || { echo "::error::The release's dos-win-mcp-setup.exe has digest '$digest', expected $expected; trays will refuse it"; exit 1; }
+          [[ "$sums" == "1" ]] || { echo "::error::The release has no SHA256SUMS.txt; trays will refuse it"; exit 1; }

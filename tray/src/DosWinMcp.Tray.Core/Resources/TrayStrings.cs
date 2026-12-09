@@ -342,4 +342,144 @@ public static class TrayStrings
     public static string Time_Seconds(object? arg0) => Format(nameof(Time_Seconds), arg0);
 
     public static string Time_Minutes(object? arg0, object? arg1) => Format(nameof(Time_Minutes), arg0, arg1);
+
+    public static string Menu_CheckForUpdates => Get(nameof(Menu_CheckForUpdates));
+
+    public static string Notify_UpdateTitle(object? arg0) => Format(nameof(Notify_UpdateTitle), arg0);
+
+    public static string Notify_UpdateText => Get(nameof(Notify_UpdateText));
+
+    public static string Notify_UpdateProblem(object? arg0) => Format(nameof(Notify_UpdateProblem), arg0);
+
+    public static string Updates_Heading => Get(nameof(Updates_Heading));
+
+    public static string Updates_Installed => Get(nameof(Updates_Installed));
+
+    public static string Updates_Latest => Get(nameof(Updates_Latest));
+
+    public static string Updates_LastSuccess => Get(nameof(Updates_LastSuccess));
+
+    public static string Updates_DevBuild(object? arg0) => Format(nameof(Updates_DevBuild), arg0);
+
+    public static string Updates_NotKnown => Get(nameof(Updates_NotKnown));
+
+    public static string Updates_Never => Get(nameof(Updates_Never));
+
+    public static string Updates_Today(object? arg0) => Format(nameof(Updates_Today), arg0);
+
+    public static string Updates_Yesterday(object? arg0) => Format(nameof(Updates_Yesterday), arg0);
+
+    public static string Updates_On(object? arg0, object? arg1) => Format(nameof(Updates_On), arg0, arg1);
+
+    public static string Updates_StatusAvailable => Get(nameof(Updates_StatusAvailable));
+
+    public static string Updates_StatusUpToDate => Get(nameof(Updates_StatusUpToDate));
+
+    public static string Updates_StatusCouldNotCheck => Get(nameof(Updates_StatusCouldNotCheck));
+
+    public static string Updates_StatusNotChecked => Get(nameof(Updates_StatusNotChecked));
+
+    public static string Updates_StatusNotRecently => Get(nameof(Updates_StatusNotRecently));
+
+    public static string Updates_StatusDevBuild => Get(nameof(Updates_StatusDevBuild));
+
+    public static string Updates_CheckNow => Get(nameof(Updates_CheckNow));
+
+    public static string Updates_Checking => Get(nameof(Updates_Checking));
+
+    public static string Updates_CheckFailed(object? arg0) => Format(nameof(Updates_CheckFailed), arg0);
+
+    public static string Updates_ChecksOff => Get(nameof(Updates_ChecksOff));
+
+    public static string Updates_Update(object? arg0) => Format(nameof(Updates_Update), arg0);
+
+    public static string Updates_UpdateHint => Get(nameof(Updates_UpdateHint));
+
+    public static string Updates_ReleasePage => Get(nameof(Updates_ReleasePage));
+
+    public static string Updates_ReleasePageHint => Get(nameof(Updates_ReleasePageHint));
+
+    public static string Updates_Automatic => Get(nameof(Updates_Automatic));
+
+    public static string Updates_AutomaticHint => Get(nameof(Updates_AutomaticHint));
+
+    public static string Updates_QuitAgents(object? arg0) => Format(nameof(Updates_QuitAgents), arg0);
+
+    public static string Updates_ConfirmHeading => Get(nameof(Updates_ConfirmHeading));
+
+    public static string Updates_ConfirmMessage(object? arg0) => Format(nameof(Updates_ConfirmMessage), arg0);
+
+    public static string Updates_UpdateAnyway => Get(nameof(Updates_UpdateAnyway));
+
+    public static string Updates_Downloading(object? arg0) => Format(nameof(Updates_Downloading), arg0);
+
+    public static string Updates_HandingOff(object? arg0) => Format(nameof(Updates_HandingOff), arg0);
+
+    public static string Updates_Refused(object? arg0, object? arg1) => Format(nameof(Updates_Refused), arg0, arg1);
+
+    public static string Updates_UpdaterFailed(object? arg0) => Format(nameof(Updates_UpdaterFailed), arg0);
+
+    public static string Updates_ResultInstalled(object? arg0) => Format(nameof(Updates_ResultInstalled), arg0);
+
+    public static string Updates_ResultPartial(object? arg0, object? arg1) => Format(nameof(Updates_ResultPartial), arg0, arg1);
+
+    public static string Updates_ResultFilesInUse(object? arg0, object? arg1) => Format(nameof(Updates_ResultFilesInUse), arg0, arg1);
+
+    public static string Updates_ResultFailed(object? arg0, object? arg1, object? arg2) => Format(nameof(Updates_ResultFailed), arg0, arg1, arg2);
+
+    public static string Updates_ResultRefused(object? arg0, object? arg1) => Format(nameof(Updates_ResultRefused), arg0, arg1);
+
+    public static string Updates_ResultUpdaterFailed(object? arg0) => Format(nameof(Updates_ResultUpdaterFailed), arg0);
+
+    public static string Updates_ResultTimedOut(object? arg0, object? arg1) => Format(nameof(Updates_ResultTimedOut), arg0, arg1);
+
+    public static string Updates_Banner(object? arg0) => Format(nameof(Updates_Banner), arg0);
+
+    public static string Updates_BannerLink => Get(nameof(Updates_BannerLink));
+
+    public static string UpdateProblem_NotNewer => Get(nameof(UpdateProblem_NotNewer));
+
+    public static string UpdateProblem_RedirectNotAllowed => Get(nameof(UpdateProblem_RedirectNotAllowed));
+
+    public static string UpdateProblem_SumsMissing => Get(nameof(UpdateProblem_SumsMissing));
+
+    public static string UpdateProblem_SumsUnreadable => Get(nameof(UpdateProblem_SumsUnreadable));
+
+    public static string UpdateProblem_NotInSums => Get(nameof(UpdateProblem_NotInSums));
+
+    public static string UpdateProblem_ReleaseNotFound => Get(nameof(UpdateProblem_ReleaseNotFound));
+
+    public static string UpdateProblem_DigestMissing => Get(nameof(UpdateProblem_DigestMissing));
+
+    public static string UpdateProblem_DigestMismatch => Get(nameof(UpdateProblem_DigestMismatch));
+
+    public static string UpdateProblem_HashMismatch => Get(nameof(UpdateProblem_HashMismatch));
+
+    public static string UpdateProblem_TooLarge => Get(nameof(UpdateProblem_TooLarge));
+
+    public static string UpdateProblem_Unsigned => Get(nameof(UpdateProblem_Unsigned));
+
+    public static string UpdateProblem_BadSignature => Get(nameof(UpdateProblem_BadSignature));
+
+    public static string UpdateProblem_WrongSigner => Get(nameof(UpdateProblem_WrongSigner));
+
+    public static string UpdateProblem_DiskError => Get(nameof(UpdateProblem_DiskError));
+
+    public static string UpdateProblem_Cancelled => Get(nameof(UpdateProblem_Cancelled));
+
+    public static string UpdateProblem_Unexpected => Get(nameof(UpdateProblem_Unexpected));
+
+    public static string UpdateNet_Offline => Get(nameof(UpdateNet_Offline));
+
+    public static string UpdateNet_TimedOut => Get(nameof(UpdateNet_TimedOut));
+
+    public static string UpdateNet_ProxyRefused => Get(nameof(UpdateNet_ProxyRefused));
+
+    public static string UpdateNet_RateLimited => Get(nameof(UpdateNet_RateLimited));
+
+    public static string UpdateNet_HttpStatus(object? arg0) => Format(nameof(UpdateNet_HttpStatus), arg0);
+
+    public static string UpdateNet_Unexpected => Get(nameof(UpdateNet_Unexpected));
+
+    public static string UpdateNet_Cancelled => Get(nameof(UpdateNet_Cancelled));
 }

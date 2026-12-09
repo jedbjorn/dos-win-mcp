@@ -64,6 +64,54 @@ On Linux `fetch-inno` checks the download against GitHub's SHA-256 digest only; 
 
 Inno Setup embeds the uninstaller it wrote in the `uninstaller` phase only if the compiler and inputs are the same, so pack from the same stage with the same compiler. The private Python's own files are not ours and are not signed.
 
+## The app's updates
+
+The tray app updates dos-win-mcp itself ([Updates](updates.md) is the user's view). The code is in `tray/src/DosWinMcp.Tray.Core/Updates/` (the decisions, tested on Linux) and `tray/src/DosWinMcp.Tray/Updates/` (HTTP, Authenticode and processes).
+
+**The updater is a copy of the tray.** Setup closes `dos-win-mcp-tray.exe` when it runs from `{app}\tray`, and refuses to install while files in the install folder are in use, so the running tray cannot run setup and wait for it. On **Update** the tray copies its own folder to `%LOCALAPPDATA%\dos-win-mcp\updates\updater\`, renames `dos-win-mcp-tray.exe` to `dos-win-mcp-updater.exe`, starts it with `--apply <verified setup> --wait-pid <tray pid>` and quits. `--apply` is honoured only by that exe in that folder. The updater waits for the tray to exit, holds the tray's single-instance mutex while setup runs (a tray started meanwhile exits at once), re-checks the setup's SHA-256 and signature, runs `dos-win-mcp-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="<updates\logs\...>"`, writes `updates\result.json`, releases the mutex and starts `<app>\tray\dos-win-mcp-tray.exe` from `install.json`. The copy carries the release's signatures, so nothing extra is signed. Its lines in `tray.log` start with `updater:`.
+
+`updates\result.json` is what the next tray shows once and then deletes:
+
+```json
+{ "version": "0.4.1", "outcome": "Installed", "exitCode": 0,
+  "log": "C:\\Users\\me\\AppData\\Local\\dos-win-mcp\\updates\\logs\\setup-0.4.1-20261209-091402.log",
+  "problem": null, "atUtc": "2026-12-09T09:14:40+00:00" }
+```
+
+`outcome` is `Installed` (exit 0), `Partial` (9), `FilesInUse` (7), `Failed` (any other exit code), `Refused` (the updater would not run the setup; `problem` says why, such as `HashMismatch` or `WrongSigner`), `UpdaterFailed` or `TimedOut` (setup ran over 30 minutes). A result that is damaged, more than a day old or more than five minutes in the future is ignored.
+
+Setup's `[UninstallDelete]` removes `%LOCALAPPDATA%\dos-win-mcp\updates`, also when the person keeps the rest of the folder. Setup never touches `updates\` during an install, so the updater's own folder is safe while it runs setup.
+
+### Test updates without GitHub
+
+An **unsigned** tray, such as a pull request's build, reads the environment variable `DOS_WIN_MCP_UPDATE_BASE`. Set to a base URL (`http://` or `https://`, no query), it replaces `github.com`, `api.github.com` and the download hosts: every request goes to that origin and under that path, and redirects are followed only within it. A signed tray ignores the variable and logs `DOS_WIN_MCP_UPDATE_BASE is set but ignored: this tray is signed`. The tray logs the source it uses on its first check (`update source: ...`). While the variable is set, honoured or not, the tray keeps its update state in `tray-updates-test.json` instead of `tray-updates.json`, so a version the fake announced is never taken for GitHub's once the variable is gone.
+
+The fake must answer, for a release `v<version>`:
+
+| Request | Answer |
+| --- | --- |
+| `HEAD <base>/jedbjorn/dos-win-mcp/releases/latest` | `302` with `Location: <base>/jedbjorn/dos-win-mcp/releases/tag/v<version>` (to `.../releases` for "no release") |
+| `GET <base>/jedbjorn/dos-win-mcp/releases/download/v<version>/SHA256SUMS.txt` | The release's `SHA256SUMS.txt` |
+| `GET <base>/repos/jedbjorn/dos-win-mcp/releases/tags/v<version>` | `{"tag_name": "v<version>", "draft": false, "prerelease": false, "assets": [{"name": "dos-win-mcp-setup.exe", "digest": "sha256:<hex>"}]}` |
+| `GET <base>/jedbjorn/dos-win-mcp/releases/download/v<version>/dos-win-mcp-setup.exe` | The installer, or a redirect to the same origin |
+
+`scripts/fake_release_server.py` answers exactly these from a folder that holds `dos-win-mcp-setup.exe` and `SHA256SUMS.txt`, with the standard library only, so the Python that setup installs can run it. Its base has no path:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\dos-win-mcp\python\python.exe" fake_release_server.py --dir C:\qa\dist --version 0.4.1 --port 8780
+```
+
+`--digest sha256:<other hex>` reports a wrong digest, to see the tray refuse the release; `--no-release` answers as a repository with no release.
+
+To test an update you need an installed, unsigned build and a newer unsigned installer:
+
+1. Install a pull request's `dos-win-mcp-setup` artifact in user mode. Its version is the one in `pyproject.toml`.
+2. Build a second installer with a higher `version` in `pyproject.toml`: on a throwaway branch, change the version and open a draft pull request for its artifact, or run `build.py build` locally with the change. Put its `dos-win-mcp-setup.exe` and `SHA256SUMS.txt` in the fake's folder and start the fake with that version. `SHA256SUMS.txt` from the artifact lists the installer and the wheel; one for the installer alone works too (`<sha256>  dos-win-mcp-setup.exe`, lower-case hex, two spaces, LF).
+3. Set the variable for your account, so that every tray sees it: the one at sign-in (the Run value), the one setup starts and the one the updater starts. `setx DOS_WIN_MCP_UPDATE_BASE http://127.0.0.1:8780` writes it to `HKCU\Environment`; sign out and in so that Explorer, and everything it starts, has it. Remove it afterwards with `reg delete HKCU\Environment /v DOS_WIN_MCP_UPDATE_BASE /f`.
+4. Open the app, click **Check now** on **Settings**, then **Update**.
+
+Look at `%LOCALAPPDATA%\dos-win-mcp\tray.log` (the tray's and the updater's lines), `tray-updates-test.json`, `updates\cache\<version>\verified.json`, `updates\logs\setup-*.log` and `updates\result.json` (gone once the new tray has read it). The schedule cannot be shortened: the first automatic check comes 2 to 10 minutes after the tray starts.
+
 ## Continuous integration and releases
 
 `.github/workflows/windows-installer.yml` builds on a GitHub-hosted `windows-latest` runner. The reusable `_windows-installer.yml` stages the build; its `sign` input says whether to pack it there unsigned or hand it to `_windows-signing.yml`, which holds the signing jobs. Only the tag run calls `_windows-signing.yml`, so a pull request's run never references a job that asks for an OIDC token.
@@ -74,7 +122,7 @@ Inno Setup embeds the uninstaller it wrote in the `uninstaller` phase only if th
 
 **A pushed `v*` tag** is the only signing run: `sign` is `true` only when the event is a push of a `refs/tags/v*` ref. Branch pushes do not trigger the workflow, and there is no manual trigger. A tag push runs:
 
-1. **Check the tag.** The tag must be `v<version>` or `v<version>-rc.<n>`, where `<version>` is the `version` in `pyproject.toml`, and must point to a commit on `main`. A `-rc.<n>` tag makes a pre-release.
+1. **Check the tag.** The tag must be `v<version>` or `v<version>-rc.<n>`, where `<version>` is the `version` in `pyproject.toml`, and must point to a commit on `main`. A `-rc.<n>` tag makes a pre-release, and its tray reports `<version>-rc.<n>` (the stage step passes the tag to `build.py` as `DWM_RELEASE_TAG`), so the tray's update check counts it as older than `<version>`.
 2. **Build** (`build`, no OIDC permission): install uv, .NET 10 and Inno Setup, stage, and write the Inno Setup uninstaller with a probe compile. The stage and the compiler are passed on as artifacts.
 3. **Sign** in two short jobs that run in the `signing` environment with `id-token: write` and do nothing but download, log in, sign and check: `sign-parts` signs the tray's own `dos-win-mcp-tray.exe`, `dos-win-mcp-tray.dll` and `DosWinMcp*.dll` and the uninstaller; `pack` (no OIDC permission) packs the installer from the stage with those signed files; `sign-installer` signs `dos-win-mcp-setup.exe`. Each signing job logs in with `azure/login` (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`), and `Azure/artifact-signing-action` signs with `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`, a SHA-256 file digest, an RFC 3161 timestamp from `http://timestamp.acs.microsoft.com` (SHA-256) and the description "Designs/OS", as the sister apps do. The .NET runtime, Python and the third-party wheels are not ours and are not signed.
    **Verify** (`verify`, no OIDC permission): `verify-signatures.ps1` requires the installer, the staged uninstaller and every tray file above to be Valid, signed by AnJ Arch-Tech LLC, timestamped, SHA-256 and "Designs/OS". The quiet install then checks the installed `unins000.exe` and tray files the same way.

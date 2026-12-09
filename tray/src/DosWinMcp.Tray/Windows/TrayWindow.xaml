@@ -2,7 +2,7 @@
     Adapted from rst-c src/RST.Tray/Windows/TrayWindow.xaml, same owner.
     Changes: dos-win-mcp's pages (Status, Activity, Agents, Settings; contract "Tray app") in RST's layout: the same
     850 x 650 window, header with the title and tabs, pages padded 22,18 and capped at 640 px, panels, pills, banners,
-    the Settings page's theme pills and About panel, and the footer with "keeps running in the notification area" and Close.
+    the Settings page's Updates panel, theme pills and About panel, and the footer with "keeps running in the notification area" and Close.
 -->
 <Window x:Class="DosWinMcp.Tray.Windows.TrayWindow" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -152,6 +152,20 @@
                                     AutomationProperties.AutomationId="Tray.Resume" />
                         </StackPanel>
                     </Grid>
+                </Border>
+
+                <!-- A newer release is known: one line, linking to the Updates panel on the Settings page. -->
+                <Border Style="{StaticResource InfoBanner}" Margin="0,0,0,10" HorizontalAlignment="Stretch"
+                        DataContext="{Binding DataContext.Updates, ElementName=StatusPage}"
+                        Visibility="{Binding ShowBanner, Converter={StaticResource BoolToVisible}}"
+                        AutomationProperties.AutomationId="Tray.UpdateBanner">
+                    <TextBlock TextWrapping="Wrap">
+                        <Run Text="{Binding BannerText, Mode=OneWay}" />
+                        <Hyperlink Style="{StaticResource Link}" Command="{Binding SeeUpdateCommand}"
+                                   AutomationProperties.AutomationId="Tray.SeeUpdate">
+                            <Run Text="{x:Static res:TrayStrings.Updates_BannerLink}" />
+                        </Hyperlink>
+                    </TextBlock>
                 </Border>
 
                 <Border Style="{StaticResource WarningBanner}" Margin="0,0,0,10" HorizontalAlignment="Stretch"
@@ -406,6 +420,120 @@
         <ScrollViewer x:Name="SettingsPage" Grid.Row="1" Style="{StaticResource Page}"
                       Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisible}}">
             <StackPanel MaxWidth="640" DataContext="{Binding Settings}">
+                <!-- Updates: the versions, the last successful check, Check now, Update, and the automatic checks. -->
+                <Border Style="{StaticResource Panel}" Padding="16,12" Margin="0,0,0,12"
+                        DataContext="{Binding DataContext.Updates, ElementName=SettingsPage}"
+                        AutomationProperties.AutomationId="Tray.UpdatesPanel">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Static res:TrayStrings.Updates_Heading}" Style="{StaticResource PanelHeading}"
+                                           Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <Grid VerticalAlignment="Center" Margin="0,0,0,6" AutomationProperties.AutomationId="Tray.UpdateStatus">
+                                    <ContentControl Style="{StaticResource SuccessPill}" Content="{Binding StatusText}"
+                                                    Visibility="{Binding IsPillSuccess, Converter={StaticResource BoolToVisible}}" />
+                                    <ContentControl Style="{StaticResource InfoPill}" Content="{Binding StatusText}"
+                                                    Visibility="{Binding IsPillInfo, Converter={StaticResource BoolToVisible}}" />
+                                    <ContentControl Style="{StaticResource WarningPill}" Content="{Binding StatusText}"
+                                                    Visibility="{Binding IsPillWarning, Converter={StaticResource BoolToVisible}}" />
+                                    <ContentControl Style="{StaticResource Pill}" Content="{Binding StatusText}"
+                                                    Visibility="{Binding IsPillNeutral, Converter={StaticResource BoolToVisible}}" />
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button Content="{x:Static res:TrayStrings.Updates_CheckNow}" Command="{Binding CheckNowCommand}"
+                                        Style="{StaticResource ActionButton}" Visibility="{Binding IsAvailable, Converter={StaticResource BoolToVisible}}"
+                                        AutomationProperties.AutomationId="Tray.CheckNow" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="{x:Static res:TrayStrings.Updates_Installed}" Style="{StaticResource DetailLabel}" />
+                            <TextBlock Grid.Column="1" Text="{Binding InstalledText}" Style="{StaticResource DetailValue}"
+                                       AutomationProperties.AutomationId="Tray.UpdateInstalled" />
+                            <TextBlock Grid.Row="1" Text="{x:Static res:TrayStrings.Updates_Latest}" Style="{StaticResource DetailLabel}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LatestText}" Style="{StaticResource DetailValue}"
+                                       AutomationProperties.AutomationId="Tray.UpdateLatest" />
+                            <TextBlock Grid.Row="2" Text="{x:Static res:TrayStrings.Updates_LastSuccess}" Style="{StaticResource DetailLabel}" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding LastCheckedText}" Style="{StaticResource DetailValue}"
+                                       AutomationProperties.AutomationId="Tray.UpdateLastChecked" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
+                                    Visibility="{Binding Checking, Converter={StaticResource BoolToVisible}}">
+                            <ProgressBar Style="{StaticResource BusySpinner}" Margin="0,0,8,0" />
+                            <TextBlock Text="{x:Static res:TrayStrings.Updates_Checking}" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding FailureText}" Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                   Visibility="{Binding HasFailure, Converter={StaticResource BoolToVisible}}"
+                                   AutomationProperties.AutomationId="Tray.UpdateFailure" />
+
+                        <Border Style="{StaticResource SuccessBanner}" Margin="0,10,0,0" HorizontalAlignment="Stretch"
+                                Visibility="{Binding HasResultSuccess, Converter={StaticResource BoolToVisible}}"
+                                AutomationProperties.AutomationId="Tray.UpdateResult">
+                            <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" />
+                        </Border>
+                        <Border Style="{StaticResource WarningBanner}" Margin="0,10,0,0" HorizontalAlignment="Stretch"
+                                Visibility="{Binding HasResultWarning, Converter={StaticResource BoolToVisible}}"
+                                AutomationProperties.AutomationId="Tray.UpdateResultProblem">
+                            <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" />
+                        </Border>
+                        <Border Style="{StaticResource InfoBanner}" Margin="0,10,0,0" HorizontalAlignment="Stretch"
+                                Visibility="{Binding HasInstallNote, Converter={StaticResource BoolToVisible}}"
+                                AutomationProperties.AutomationId="Tray.UpdateProgress">
+                            <StackPanel Orientation="Horizontal">
+                                <ProgressBar Style="{StaticResource BusySpinner}" Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding InstallText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource ErrorBanner}" Margin="0,10,0,0" HorizontalAlignment="Stretch"
+                                Visibility="{Binding HasInstallError, Converter={StaticResource BoolToVisible}}"
+                                AutomationProperties.AutomationId="Tray.UpdateRefused">
+                            <TextBlock Text="{Binding InstallText}" TextWrapping="Wrap" />
+                        </Border>
+
+                        <StackPanel Margin="0,12,0,0" Visibility="{Binding ShowUpdate, Converter={StaticResource BoolToVisible}}">
+                            <Border Style="{StaticResource WarningBanner}" Margin="0,0,0,10" HorizontalAlignment="Stretch"
+                                    Visibility="{Binding HasAgentsWarning, Converter={StaticResource BoolToVisible}}"
+                                    AutomationProperties.AutomationId="Tray.UpdateAgents">
+                                <TextBlock Text="{Binding AgentsWarning}" TextWrapping="Wrap" />
+                            </Border>
+                            <Button Content="{Binding UpdateButtonText}" Command="{Binding UpdateCommand}" HorizontalAlignment="Left"
+                                    Style="{StaticResource PrimaryActionButton}" AutomationProperties.AutomationId="Tray.Update" />
+                            <TextBlock Text="{x:Static res:TrayStrings.Updates_UpdateHint}" Style="{StaticResource Hint}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,12,0,0" Visibility="{Binding ShowReleasePage, Converter={StaticResource BoolToVisible}}">
+                            <TextBlock>
+                                <Hyperlink Style="{StaticResource Link}" Command="{Binding OpenReleasePageCommand}"
+                                           AutomationProperties.AutomationId="Tray.ReleasePage">
+                                    <Run Text="{x:Static res:TrayStrings.Updates_ReleasePage}" />
+                                </Hyperlink>
+                            </TextBlock>
+                            <TextBlock Text="{x:Static res:TrayStrings.Updates_ReleasePageHint}" Style="{StaticResource Hint}" />
+                        </StackPanel>
+
+                        <CheckBox Style="{StaticResource ToggleSwitch}" Margin="0,12,0,0"
+                                  Content="{x:Static res:TrayStrings.Updates_Automatic}"
+                                  IsChecked="{Binding AutomaticChecks, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="Tray.CheckForUpdates" />
+                        <TextBlock Text="{x:Static res:TrayStrings.Updates_AutomaticHint}" Style="{StaticResource Hint}" />
+                        <TextBlock Text="{x:Static res:TrayStrings.Updates_ChecksOff}" Style="{StaticResource Hint}" Margin="0,2,0,0"
+                                   Visibility="{Binding ChecksOff, Converter={StaticResource BoolToVisible}}" />
+                        <TextBlock Text="{Binding SaveError}" Style="{StaticResource ErrorText}" Margin="0,8,0,0"
+                                   Visibility="{Binding HasSaveError, Converter={StaticResource BoolToVisible}}" />
+                    </StackPanel>
+                </Border>
                 <Border Style="{StaticResource Panel}" Padding="16,12" Margin="0,0,0,12">
                     <StackPanel>
                         <TextBlock Text="{x:Static res:TrayStrings.Settings_Appearance}" Style="{StaticResource PanelHeading}" />

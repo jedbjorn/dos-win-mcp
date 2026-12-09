@@ -72,7 +72,10 @@ jobs:
           ./packaging/windows/build.ps1 -Phase fetch-inno -Dest "$env:RUNNER_TEMP\inno"
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "DWM_ISCC=$env:RUNNER_TEMP\inno\ISCC.exe"
 
+      # A release candidate's tag stamps its -rc.<n> into the tray's version (build.py tray_version_args).
       - name: Stage the private Python, the package and the tray app
+        env:
+          DWM_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: ./packaging/windows/build.ps1 -Phase stage -Stage $env:STAGE
 
       - name: Write the Inno Setup uninstaller to sign

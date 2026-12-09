@@ -1,6 +1,11 @@
 <#
   Write SHA256SUMS.txt in -Dist for the two files a release publishes: dos-win-mcp-setup.exe and
   the one dos_win_mcp-*.whl. Run it on the final bytes, after signing and verification.
+
+  Published trays read this file to update themselves (tray/src/DosWinMcp.Tray.Core/Updates/Sha256Sums.cs), and
+  compare its hash of dos-win-mcp-setup.exe with GitHub's `digest` of that release asset. Keep the format (64
+  lower-case hex digits, two spaces, a bare file name, LF endings), the file name SHA256SUMS.txt and the asset name
+  dos-win-mcp-setup.exe: a tray already installed cannot update past a release that changes them.
 #>
 param([Parameter(Mandatory)] [string] $Dist)
 $ErrorActionPreference = 'Stop'

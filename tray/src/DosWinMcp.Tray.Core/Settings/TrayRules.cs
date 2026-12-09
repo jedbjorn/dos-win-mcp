@@ -1,5 +1,6 @@
 // Adapted from rst-c src/RST.Core/Tray/TrayRules.cs (TrayTheme, TrayArguments) and TrayStartupToken.cs; same owner.
-// Changes: namespaces; the theme choice and palette enum live here; TrayArguments keeps only --startup (no updater);
+// Changes: namespaces; the theme choice and palette enum live here; TrayArguments keeps --startup and the updater's
+// --apply and --wait-pid;
 // the elevation rule refuses SYSTEM always and an elevated token for every start (RST refused only --startup), so the
 // tray never runs the CLI with administrator rights by accident (the 0.2.0 elevated-task bug).
 
@@ -35,22 +36,45 @@ public static class TrayTheme
     }
 }
 
-/// <summary>The command line: <c>--startup</c> starts hidden in the notification area (the Run value).</summary>
-public sealed record TrayArguments(bool StartHidden, IReadOnlyList<string> Unknown)
+/// <summary>The tray's command line.</summary>
+/// <param name="StartHidden"><c>--startup</c> (the Run value at sign-in): start in the notification area, no window.</param>
+/// <param name="Unknown">Arguments the tray does not know (logged and ignored).</param>
+/// <param name="ApplySetup">
+/// <c>--apply &lt;setup&gt;</c>: this process is the updater copy, which runs that verified dos-win-mcp-setup.exe and
+/// exits. Only honoured when the process runs as <see cref="TrayPaths.UpdaterExeName"/> from the updater folder.
+/// </param>
+/// <param name="WaitPid"><c>--wait-pid &lt;pid&gt;</c>: the tray the updater waits for before it runs setup.</param>
+public sealed record TrayArguments(bool StartHidden, IReadOnlyList<string> Unknown, string? ApplySetup = null, int? WaitPid = null)
 {
     public const string StartupArgument = "--startup";
+
+    /// <summary>This process is the updater copy.</summary>
+    public bool IsApply => ApplySetup is not null;
 
     public static TrayArguments Parse(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
         var startHidden = false;
+        string? apply = null;
+        int? waitPid = null;
         var unknown = new List<string>();
-        foreach (var arg in args)
+        for (var i = 0; i < args.Count; i++)
         {
+            var arg = args[i];
             if (string.Equals(arg, StartupArgument, StringComparison.OrdinalIgnoreCase)) startHidden = true;
+            else if (string.Equals(arg, TrayPaths.ApplyArgument, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count
+                     && !string.IsNullOrWhiteSpace(args[i + 1]))
+                apply = args[++i];
+            else if (string.Equals(arg, TrayPaths.WaitPidArgument, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count
+                     && int.TryParse(args[i + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var pid)
+                     && pid > 0)
+            {
+                waitPid = pid;
+                i++;
+            }
             else if (!string.IsNullOrWhiteSpace(arg)) unknown.Add(arg);
         }
-        return new TrayArguments(startHidden, unknown);
+        return new TrayArguments(startHidden, unknown, apply, waitPid);
     }
 }
 
