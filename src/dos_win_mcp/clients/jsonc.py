@@ -329,6 +329,43 @@ def set_value(text: str, path: list[str], value: Any) -> str:
     raise JsoncError("An empty path cannot be set")
 
 
+def _member(text: str, path: list[str]) -> Member | None:
+    node, member = parse(text), None
+    for key in path:
+        member = node.member(key) if node is not None and node.members is not None else None
+        if member is None:
+            return None
+        node = member.node
+    return member
+
+
+def source(text: str, path: list[str]) -> tuple[str, str] | None:
+    """The characters the value at *path* is written in, and the white space that starts its line.
+
+    ``None`` when there is no such value. With :func:`with_source` it moves a value to another
+    text as it stands, comments and all.
+    """
+    member = _member(text, path)
+    if member is None:
+        return None
+    return text[member.node.start : member.node.end], _indent_of(text, member.start)
+
+
+def with_source(text: str, path: list[str], written: str, indent: str) -> str:
+    """*text* with the value at *path* replaced by the characters *written*, from :func:`source`.
+
+    Their lines are moved from *indent* to the indentation of the line they now start on and take
+    this text's line ending. No line break can be inside a string, so no value changes.
+    """
+    member = _member(text, path)
+    if member is None:
+        raise JsoncError(".".join(path) + " is not there")
+    eol, here = _eol(text), _indent_of(text, member.start)
+    lines = _LINE_END.split(written)
+    moved = [here + line[len(indent) :] if line.startswith(indent) else line for line in lines[1:]]
+    return text[: member.node.start] + eol.join([lines[0], *moved]) + text[member.node.end :]
+
+
 def remove(text: str, path: list[str]) -> str:
     """*text* without the member at *path*; unchanged when it is not there."""
     node = parse(text)
@@ -378,14 +415,10 @@ def remove_if_empty(text: str, path: list[str]) -> str:
 
     A comment inside its braces, or between its key and its opening brace, keeps it.
     """
-    node, member = parse(text), None
-    for key in path:
-        member = node.member(key) if node is not None and node.members is not None else None
-        if member is None:
-            return text
-        node = member.node
-    if member is None or node is None or node.members is None or node.members:
+    member = _member(text, path)
+    if member is None or member.node.members is None or member.node.members:
         return text
+    node = member.node
     key_end = _Parser(text)
     key_end.at = member.start
     key_end.string()

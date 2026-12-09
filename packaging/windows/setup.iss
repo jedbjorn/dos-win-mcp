@@ -109,11 +109,12 @@ var
   ModeFromCommandLine, PreviousMode, Port, ServiceTask: String;
   SetupErrors, SetupNotes: String;
   TrayWasRunning, ServiceWasRunning, VenvPathRemoved: Boolean;
-  { OpenCode, see SuspendOpenCode: the installed CLI knows the command; our entry is out of OpenCode's
-    settings; the uninstaller has begun removing; and what to add when the files stay in use. }
+  { OpenCode, see SuspendOpenCode: the installed CLI knows the command; this run took our entry out of
+    OpenCode's settings; the uninstaller has begun removing; and what to add when the files stay in use. }
   OpenCodeAsked, OpenCodeOut, Removing: Boolean;
-  { ReconnectAgents ran: the 0.2.0 venv is retired, and entries that start it are moved to this install. }
-  AgentsReconnected: Boolean;
+  { ReconnectAgents ran: the 0.2.0 venv is retired, and entries that start it are moved to this install.
+    OpenCodeTried: this run has asked once to move OpenCode's, so it is not asked, or reported, again. }
+  AgentsReconnected, OpenCodeTried: Boolean;
   OpenCodeNote: String;
 
 function OpenForWrite(Name: String; Access, Share, Security, Disposition, Flags, Template: Cardinal): THandle;
@@ -563,8 +564,26 @@ end;
   which records what it took) and puts it back as it was afterwards ("clients resume"). The record is
   in the state folder, so the next setup finishes what one that died could not. }
 
-{ The opencode.json or opencode.jsonc that names something in Dir, wherever these variables put
-  OpenCode's folder; '' when neither does. }
+{ Whether the file names dos-win-mcp in any form: the install folder, bin\dos-win-mcp.cmd, the bare
+  command from PATH, or the Python module (-m dos_win_mcp). With Dir, whether it names something in
+  that folder. }
+function NamesUs(FileName, Dir: String): Boolean;
+var
+  Text: AnsiString;
+  S: String;
+begin
+  if Dir <> '' then begin
+    Result := Mentions(FileName, Dir);
+    Exit;
+  end;
+  Result := False;
+  if not FileExists(FileName) or not LoadStringFromFile(FileName, Text) then Exit;
+  S := Lowercase(String(Text));
+  Result := (Pos('dos-win-mcp', S) > 0) or (Pos('dos_win_mcp', S) > 0);
+end;
+
+{ The opencode.json or opencode.jsonc that names something in Dir, or dos-win-mcp in any form when
+  Dir is '', wherever these variables put OpenCode's folder; '' when neither does. }
 function OpenCodeFileNaming(Dir: String): String;
 var
   Folder: String;
@@ -576,12 +595,13 @@ begin
     Folder := Folder + '\opencode';
   end;
   Result := Folder + '\opencode.json';
-  if not Mentions(Result, Dir) then Result := Folder + '\opencode.jsonc';
-  if not Mentions(Result, Dir) then Result := '';
+  if not NamesUs(Result, Dir) then Result := Folder + '\opencode.jsonc';
+  if not NamesUs(Result, Dir) then Result := '';
 end;
 
 { Take our entry out of OpenCode's settings, with the CLI that is installed now. OpenCodeNote is what
-  FilesInUse adds if the files stay in use all the same. }
+  FilesInUse adds if the files stay in use all the same; nothing here is an error by itself, and on a
+  computer whose OpenCode settings do not name dos-win-mcp the note stays empty. }
 procedure SuspendOpenCode;
 var
   Msg, Reply, Named: String;
@@ -593,22 +613,33 @@ begin
   if OpenCodeOut then
     OpenCodeNote := 'Setup took dos-win-mcp out of OpenCode''s settings, but OpenCode has not closed it. ' +
       'End OpenCode''s processes in Task Manager (OpenCode and opencode-cli), then retry.';
-  if Msg = '' then Exit;
+  { The CLI's own sentence names what stood in the way, a settings file or something else, and what to
+    do about it. Whether OpenCode has dos-win-mcp at all is then not known, so the note does not say so. }
+  if (Msg <> '') and OpenCodeAsked then
+    OpenCodeNote := 'If OpenCode has dos-win-mcp, it keeps it open after its window is closed, and setup could not ' +
+      'take it out of OpenCode''s settings. ' + JsonField(Reply, 'message');
+  if OpenCodeNote <> '' then Exit;
+  { Nothing was taken out, and OpenCode's settings still name dos-win-mcp: an entry the CLI does not
+    take for its own (one that starts bin\dos-win-mcp.cmd, or has another name), or any entry at all
+    when the installed dos-win-mcp is from before it knew OpenCode and has no such command. }
+  Named := OpenCodeFileNaming('');
+  if Named = '' then Exit;
+  OpenCodeNote := 'OpenCode keeps the servers it starts open after its window is closed, and ' + Named +
+    ' names dos-win-mcp. ';
   if OpenCodeAsked then
-    OpenCodeNote := 'OpenCode keeps dos-win-mcp open after its window is closed, and setup could not take it out of ' +
-      'OpenCode''s settings: ' + JsonField(Reply, 'message') + ' Remove the dos-win-mcp server from that file, then retry.'
-  else begin
-    { A dos-win-mcp from before it knew OpenCode has no such command. An entry there was added by hand. }
-    Named := OpenCodeFileNaming(AppDir + '\python');
-    if Named <> '' then
-      OpenCodeNote := 'OpenCode starts dos-win-mcp from ' + Named + ' and keeps it open after its window is closed. ' +
-        'The installed dos-win-mcp is too old to take it out itself: remove the dos-win-mcp server from that file, ' +
-        'then retry. Afterwards run "dos-win-mcp clients connect opencode-desktop".';
-  end;
+    OpenCodeNote := OpenCodeNote + 'If a server in that file starts this install, remove it there, then retry.'
+  else
+    OpenCodeNote := OpenCodeNote + 'The installed dos-win-mcp is too old to take it out itself: remove the ' +
+      'dos-win-mcp server from that file, then retry. Afterwards run "dos-win-mcp clients connect opencode-desktop".';
 end;
 
-{ Put back what SuspendOpenCode took out. Returns '' when nothing is left out, otherwise what went
-  wrong, for the user. }
+{ Put back what SuspendOpenCode took out, in this run or in one that died. Returns '' when nothing is
+  left out, otherwise what went wrong, for the user.
+
+  "clients resume" fails only when an entry is on record as taken out and could not go back, so its
+  failure is OpenCode's to be named for. A run that gives no reply at all (the Python did not start)
+  is about OpenCode only when this run took the entry out; otherwise it is logged and no more, as
+  on a computer that never had OpenCode. }
 function ResumeOpenCode: String;
 var
   Reply: String;
@@ -618,16 +649,32 @@ begin
     OpenCodeOut := False;
     Exit;
   end;
+  if (JsonField(Reply, 'changed') = '') and not OpenCodeOut then begin
+    Log('Nothing was taken out of OpenCode''s settings in this run, so this is not reported: ' + Result);
+    Result := '';
+    Exit;
+  end;
   if JsonField(Reply, 'message') <> '' then Result := JsonField(Reply, 'message');
   Result := 'Setup took dos-win-mcp out of OpenCode''s settings and could not put it back. ' + Result;
   Log(Result);
 end;
 
-{ What to do about it. Not for DeinitializeSetup, where the wizard's pages are gone. }
-function ConnectOpenCodeAgain: String;
+{ What to do about it. Quiet says which install the person is left with: a quiet one has no app to
+  open. The caller knows: this run's mode once the files are in, the installed mode when setup
+  refuses, and the recorded mode in the uninstaller, which has no mode page. Connect puts back what
+  is on record before it does anything else. }
+function ConnectOpenCodeAgain(Quiet: Boolean): String;
 begin
-  if IsQuietMode then Result := ' Run "dos-win-mcp clients connect opencode-desktop".'
+  if Quiet then Result := ' Run "dos-win-mcp clients connect opencode-desktop".'
   else Result := ' Open dos-win-mcp, Agents, and choose Connect for OpenCode.';
+end;
+
+{ Whether the install being removed is a quiet one, from what setup recorded. }
+function UninstallingQuiet: Boolean;
+var
+  Mode: String;
+begin
+  Result := RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup CodeFile: Mode', Mode) and (Mode = 'quiet');
 end;
 
 { ---- 0.2.0 migration: agents whose configuration still starts the old venv ---- }
@@ -644,6 +691,11 @@ begin
   Msg := RunCli('clients connect ' + Id + ' --port ' + Port, Reply);
   if Msg = '' then
     Log('Connected ' + Id + ' to this install in place of the 0.2.0 venv (' + Where + ').')
+  else if (Id = 'opencode-desktop') and (JsonField(Reply, 'error') = 'not_installed') then
+    { OpenCode's CLI reads the same file, and without the desktop app there is nothing to connect. The
+      entry goes on working: the venv's dos-win-mcp.exe now starts this install. Not a failure. }
+    Log('OpenCode Desktop is not installed, so the entry in ' + Where + ' stays as it is. It starts this install ' +
+      'through the 0.2.0 venv.')
   else if IsQuietMode then
     AddError(Id + ' still starts dos-win-mcp from the old venv (' + Where + '). Fix its entry, then run "dos-win-mcp clients connect ' + Id + '". ' + Msg)
   else
@@ -651,13 +703,18 @@ begin
 end;
 
 { OpenCode's entry, when it starts the 0.2.0 venv: connect it to this install. The entry keeps its
-  file and its other keys; only what it starts changes. }
+  file and its other keys; only what it starts changes. Asked once in a run: ReconnectAgents calls
+  this, and ssPostInstall again for an entry that was out of the file the first time, so an entry
+  that could not be moved would otherwise be reported twice. }
 procedure ReconnectOpenCode;
 var
   File: String;
 begin
+  if OpenCodeTried then Exit;
   File := OpenCodeFileNaming(OldVenv);
-  if File <> '' then Reconnect('opencode-desktop', File);
+  if File = '' then Exit;
+  OpenCodeTried := True;
+  Reconnect('opencode-desktop', File);
 end;
 
 procedure ReconnectAgents;
@@ -1025,7 +1082,7 @@ begin
     if OpenCodeAsked then LeftOut := ResumeOpenCode;
     if TrayWasRunning then RestartTray;
     if LeftOut = '' then Result := Result + #13#10 + 'Setup has not changed anything.'
-    else Result := Result + #13#10 + LeftOut + ConnectOpenCodeAgain + ' Setup has changed nothing else.';
+    else Result := Result + #13#10 + LeftOut + ConnectOpenCodeAgain(PreviousMode = 'quiet') + ' Setup has changed nothing else.';
   end;
 end;
 
@@ -1041,11 +1098,13 @@ begin
   if not WantTrayAtSignIn then RegDeleteValue(HKCU, RunKey, RunValue);
   ServiceSteps;
   { OpenCode's entry goes back once the service runs again: also one that a setup which died left out.
-    It goes back as it was, so one that started the 0.2.0 venv still does: when this run moved the other
-    agents off the venv, it now moves that entry too, which ReconnectAgents could not see while it was out. }
+    With nothing on record the command does nothing and cannot fail, whatever else is in the state
+    folder. The entry goes back as it was, so one that started the 0.2.0 venv still does: when this run
+    moved the other agents off the venv, it now moves that entry too, which ReconnectAgents could not
+    see while it was out. }
   if CliPresent then begin
     LeftOut := ResumeOpenCode;
-    if LeftOut <> '' then AddError(LeftOut + ConnectOpenCodeAgain)
+    if LeftOut <> '' then AddError(LeftOut + ConnectOpenCodeAgain(IsQuietMode))
     else if AgentsReconnected then ReconnectOpenCode;
   end;
   { Interactive installs open the tray from the finished page instead. }
@@ -1111,7 +1170,7 @@ begin
   if ServiceWasRunning then RunCli(ServiceArgs('start'), Reply);
   if OpenCodeAsked then begin
     Reason := ResumeOpenCode;
-    if Reason <> '' then SuppressibleMsgBox(Reason + ConnectOpenCodeAgain, mbError, MB_OK, IDOK);
+    if Reason <> '' then SuppressibleMsgBox(Reason + ConnectOpenCodeAgain(UninstallingQuiet), mbError, MB_OK, IDOK);
   end;
   if TrayWasRunning then RestartTray;
 end;

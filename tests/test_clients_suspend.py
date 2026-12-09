@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 from clients_profile import Profile, profile  # noqa: F401 - fixture
-from test_clients_opencode import JSONC, config, ok, row, servers, wanted
+from test_clients_opencode import JSONC, LAYOUTS, config, ok, row, servers, wanted
 
 from dos_win_mcp import clients
-from dos_win_mcp.clients import cli, client_config, suspension
+from dos_win_mcp.clients import cli, client_config, ledger, suspension
 
 RECORD = "suspended-registrations.json"
 
@@ -116,9 +116,9 @@ def test_a_server_of_our_name_that_is_not_ours_stays(profile: Profile) -> None: 
     assert path.read_bytes() == theirs and not (profile.state / RECORD).exists()
 
 
-def test_a_file_edited_meanwhile_gets_the_entry_back_with_every_key(profile: Profile) -> None:  # noqa: F811
+def test_a_file_edited_meanwhile_gets_the_entry_back_with_every_key_and_comment(profile: Profile) -> None:  # noqa: F811
     path = registered(profile)
-    personalised(path)
+    before = personalised(path)
     entry = servers(path)["dos-win-mcp"]
     ok(clients.suspend())
     edited = path.read_bytes().replace(b"provider/model", b"provider/other")
@@ -130,6 +130,44 @@ def test_a_file_edited_meanwhile_gets_the_entry_back_with_every_key(profile: Pro
     saved = path.read_bytes()
     assert b"provider/other" in saved and b"// keep me" in saved and b"/* servers I use */" in saved
     assert not (profile.state / RECORD).exists() and row()["registered"]
+    # The entry is back in the characters it was written in: the comments inside it, and every other line.
+    assert b'"type": "local", // do not touch\r\n' in saved and b"/* mine */" in saved
+    assert saved == before.replace(b"provider/model", b"provider/other")
+
+
+def test_an_entry_put_into_an_edited_file_takes_its_indentation_and_line_endings(profile: Profile) -> None:  # noqa: F811
+    path = registered(profile)
+    personalised(path)
+    entry = servers(path)["dos-win-mcp"]
+    ok(clients.suspend())
+    # Reformatted meanwhile: tabs, line feeds, and no servers left to copy a layout from.
+    path.write_bytes(b'{\n\t"theme": "dark",\n\t"mcp": {\n\t\t"servers": {\n\t\t\t"mine": {"type": "remote", "url": "https://example.test"}\n\t\t}\n\t}\n}\n')
+    assert ok(clients.resume())["changed"]
+    saved = path.read_text()
+    assert servers(path)["dos-win-mcp"] == entry and "\r" not in saved
+    assert '\t\t\t"dos-win-mcp": {\n\t\t\t  "type": "local", // do not touch\n\t\t\t  /* mine */ "environment"' in saved
+    assert saved.endswith('\t\t\t}\n\t\t}\n\t}\n}\n')
+
+
+@pytest.mark.parametrize("damage", [
+    lambda item: [item.pop("text"), item.pop("indent")],  # a record that never had them
+    lambda item: item.update(text='{ "type": "local", "command": ["something", "else"] }'),  # not the entry
+    lambda item: item.update(text='{ "type": "local" } , "more": {'),  # not one value
+])
+def test_characters_that_do_not_read_as_the_entry_are_not_written(profile: Profile, damage: Any) -> None:  # noqa: F811
+    path = registered(profile)
+    personalised(path)
+    entry = servers(path)["dos-win-mcp"]
+    ok(clients.suspend())
+    saved = json.loads((profile.state / RECORD).read_text())
+    assert saved["files"][0]["indent"] == "      " and saved["files"][0]["text"].startswith("{\r\n")
+    damage(saved["files"][0])
+    (profile.state / RECORD).write_text(json.dumps(saved))
+    path.write_bytes(path.read_bytes().replace(b"provider/model", b"provider/other"))
+    assert ok(clients.resume())["changed"]
+    assert servers(path)["dos-win-mcp"] == entry  # the value, with every key, as before
+    assert servers(path)["other"] == {"type": "remote", "url": "https://example.test/mcp"}
+    assert b"do not touch" not in path.read_bytes() and b"// keep me" in path.read_bytes()
 
 
 def test_a_file_deleted_meanwhile_is_made_again(profile: Profile) -> None:  # noqa: F811
@@ -140,15 +178,65 @@ def test_a_file_deleted_meanwhile_is_made_again(profile: Profile) -> None:  # no
     assert servers(path) == {"dos-win-mcp": wanted()}
 
 
-def test_connecting_meanwhile_settles_it(profile: Profile) -> None:  # noqa: F811
+def test_connecting_meanwhile_puts_the_recorded_entry_back(profile: Profile) -> None:  # noqa: F811
+    """Setup died, or could not resume, and its message sent the person to Connect."""
     path = registered(profile)
-    personalised(path)
+    before = personalised(path)
     ok(clients.suspend())
-    assert ok(clients.connect("opencode-desktop"))["restart_needed"]
+    result = ok(clients.connect("opencode-desktop"))
+    assert result["restart_needed"] and "Registered" in result["message"]
+    assert path.read_bytes() == before  # their keys and comments, not a plain entry
     assert not (profile.state / RECORD).exists()
-    saved = path.read_bytes()
-    assert not ok(clients.resume())["changed"] and path.read_bytes() == saved
-    assert servers(path)["dos-win-mcp"] == wanted()
+    assert not ok(clients.resume())["changed"] and path.read_bytes() == before
+    assert not ok(clients.connect("opencode-desktop"))["restart_needed"]
+
+
+def test_connecting_meanwhile_brings_an_older_recorded_entry_up_to_date(profile: Profile) -> None:  # noqa: F811
+    profile.opencode = ["2.4.2"]
+    old = ('{\n  "mcp": {\n    "servers": {\n      "dos-win-mcp": {\n        "type": "local",\n'
+           '        "command": ["C:\\\\old\\\\Scripts\\\\dos-win-mcp.exe", "attach"], // 0.2.0\n'
+           '        "codemode": false, // tools offered directly\n'
+           '        "environment": { "DISPLAY_SCALE": "1" },\n'
+           '        "disabled": true\n      }\n    }\n  }\n}\n')
+    path = config(profile, content=old.encode())
+    ok(clients.suspend())
+    path.write_text('{\n  "theme": "dark"\n}\n')  # and the file was edited while the entry was out
+
+    assert ok(clients.connect("opencode-desktop"))["restart_needed"]
+    assert servers(path)["dos-win-mcp"] == {**wanted(), "codemode": False, "environment": {"DISPLAY_SCALE": "1"}}
+    saved = path.read_text()
+    assert "// 0.2.0" in saved and "// tools offered directly" in saved and '"theme": "dark"' in saved
+    assert not (profile.state / RECORD).exists() and row()["registered"]
+
+
+def test_connect_stops_when_a_current_file_cannot_take_its_entry_back(profile: Profile) -> None:  # noqa: F811
+    path = registered(profile)
+    before = personalised(path)
+    ok(clients.suspend())
+    without = path.read_bytes()
+    path.write_bytes(b"{ not json")
+    result = clients.connect("opencode-desktop")
+    assert not result["ok"] and result["error"] == "unreadable_config"
+    assert path.read_bytes() == b"{ not json" and (profile.state / RECORD).exists()  # still owed
+    path.write_bytes(without)
+    ok(clients.connect("opencode-desktop"))
+    assert path.read_bytes() == before and not (profile.state / RECORD).exists()
+
+
+def test_connect_is_not_held_up_by_a_record_for_a_folder_opencode_has_left(
+    profile: Profile, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    profile.opencode = ["2.4.2"]
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(profile.root / "xdg"))
+    ok(clients.connect("opencode-desktop"))
+    elsewhere = profile.root / "xdg" / "opencode" / "opencode.json"
+    ok(clients.suspend())
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    elsewhere.write_bytes(b"{ not json")  # nothing can go back into this one
+
+    ok(clients.connect("opencode-desktop"))
+    assert servers(config(profile))["dos-win-mcp"] == wanted()
+    assert elsewhere.read_bytes() == b"{ not json" and not (profile.state / RECORD).exists()
 
 
 def test_an_entry_put_back_by_hand_is_left_alone(profile: Profile) -> None:  # noqa: F811
@@ -244,15 +332,50 @@ def test_a_file_registered_under_another_folder_setting_is_found(
 def test_the_record_holds_what_left_the_file_not_the_file(profile: Profile) -> None:  # noqa: F811
     secret = b'{\n  "provider": { "example": { "options": { "apiKey": "sk-not-ours-to-copy" } } }\n}\n'
     path = registered(profile, "opencode.json", secret)
+    before = path.read_bytes()
     ok(clients.suspend())
     record = (profile.state / RECORD).read_text(encoding="utf-8")
     assert "sk-not-ours-to-copy" not in record and "apiKey" not in record
     saved = json.loads(record)
     assert saved["version"] == 1 and [item["path"] for item in saved["files"]] == [str(path)]
-    assert saved["files"][0]["entry"] == wanted() and '"dos-win-mcp"' in saved["files"][0]["removed"]
+    item = saved["files"][0]
+    assert item["entry"] == wanted() and json.loads(item["text"]) == wanted()
+    assert [cut["inserted"] for cut in item["cuts"]] == [""] and '"dos-win-mcp"' in item["cuts"][0]["removed"]
+    # Exactly as many characters as left the file.
+    assert len(item["cuts"][0]["removed"]) == len(before) - len(path.read_bytes())
 
 
-@pytest.mark.parametrize("content", [b"not json", b'{"version": 2, "files": []}', b'{"version": 1, "files": [{"path": "x"}]}'])
+def test_a_comment_beside_the_entry_stays_in_the_file_and_out_of_the_record(profile: Profile) -> None:  # noqa: F811
+    """Ours is the last server, after one whose line ends in a comment: the comma before the comment is ours too."""
+    theirs = (b'{\n  "mcp": {\n    "servers": {\n'
+              b'      "gh": { "type": "remote", "url": "https://example.test/mcp" } // token: sk-in-a-comment\n'
+              b"    }\n  }\n}\n")
+    path = registered(profile, "opencode.json", theirs)
+    before = path.read_bytes()
+    assert b'}, // token: sk-in-a-comment\n      "dos-win-mcp": {' in before
+    ok(clients.suspend())
+    assert path.read_bytes() == theirs
+    record = (profile.state / RECORD).read_text(encoding="utf-8")
+    assert "sk-in-a-comment" not in record and "token" not in record and "example.test" not in record
+    cuts = json.loads(record)["files"][0]["cuts"]
+    assert cuts[0]["removed"] == "," and len(cuts) == 2 and all(cut["inserted"] == "" for cut in cuts)
+    assert sum(len(cut["removed"]) for cut in cuts) == len(before) - len(theirs)
+    ok(clients.resume())
+    assert path.read_bytes() == before
+
+
+def _record(**changed: Any) -> bytes:
+    item = {"path": "/x/opencode.json", "cuts": [{"at": 1, "removed": "x", "inserted": ""}], "whole": "a",
+            "without": "b", "entry": {}, "text": "{}", "indent": ""}
+    return json.dumps({"version": 1, "files": [{**item, **changed}]}).encode()
+
+
+@pytest.mark.parametrize("content", [
+    b"not json", b'{"version": 2, "files": []}', b'{"version": 1, "files": [{"path": "x"}]}',
+    _record(path="relative/opencode.json"), _record(cuts=[{"at": -1, "removed": "x", "inserted": ""}]),
+    _record(cuts=[{"at": True, "removed": "x", "inserted": ""}]), _record(cuts=[{"at": 1, "removed": 5, "inserted": ""}]),
+    _record(cuts={"at": 1}), _record(entry=[]), _record(text=5), _record(indent=None), _record(whole=None),
+])
 def test_a_record_that_cannot_be_read_is_reported_not_guessed(profile: Profile, content: bytes) -> None:  # noqa: F811
     path = registered(profile)
     before = path.read_bytes()
@@ -261,17 +384,40 @@ def test_a_record_that_cannot_be_read_is_reported_not_guessed(profile: Profile, 
     for step in (clients.suspend, clients.resume):
         result = step()
         assert not result["ok"] and not result["changed"] and RECORD in result["message"]
+        assert "Connect OpenCode again" in result["message"] and "delete" not in result["message"]
     assert path.read_bytes() == before and (profile.state / RECORD).read_bytes() == content
-    ok(clients.connect("opencode-desktop"))  # what the message says to do
-    assert not (profile.state / RECORD).exists()
+    path.write_bytes(JSONC)  # as setup would have left it
+    ok(clients.connect("opencode-desktop"))  # what the message says to do: a new entry, and the record goes
+    assert not (profile.state / RECORD).exists() and servers(path)["dos-win-mcp"] == wanted()
+
+
+@pytest.mark.parametrize("text", [
+    *LAYOUTS,
+    '{\n  "mcp": {\n    "a": 1, // keep\n    "servers": {}\n  }\n}\n',  # the emptied "servers" goes from two places
+    '{\n  "a": 1 /* keep */, // too\n  "mcp": {}\n}\n',
+    '{"mcp": {"servers": {"x": {} /* c */ }}}',
+])
+def test_the_record_holds_no_character_that_stayed_in_any_layout(profile: Profile, text: str) -> None:  # noqa: F811
+    path = registered(profile, "opencode.json", text.encode())
+    before = path.read_bytes()
+    ok(clients.suspend())
+    cuts = json.loads((profile.state / RECORD).read_text())["files"][0]["cuts"]
+    assert all(cut["inserted"] == "" for cut in cuts) and 1 <= len(cuts) <= 2
+    assert sum(len(cut["removed"]) for cut in cuts) == len(before.decode()) - len(path.read_bytes().decode())
+    ok(clients.resume())
+    assert path.read_bytes() == before
 
 
 def test_the_difference_is_exact_whatever_repeats_around_it() -> None:
-    cases = [("aXa", "aa"), ("aaa", "aa"), ("abcabc", "abc"), ("x", ""), ("{\n}\n", "{}\n"), ("é[1]é", "éé")]
+    cases = [("aXa", "aa"), ("aaa", "aa"), ("abcabc", "abc"), ("x", ""), ("{\n}\n", "{}\n"), ("é[1]é", "éé"),
+             ("a, // c\n  X\n}", "a // c\n}"), ("a,,b,,c", "a,b,c"), ("a, é ,X}", "a é }"),
+             ("abXcd", "abYcd"), ("{1, 2}", "{3}")]  # the last two: not what an edit of ours does, but exact too
     for before, after in cases:
         record = suspension.Suspended.taken(Path("/x"), before.encode(), after.encode(), {})
         assert record.restored(after.encode()) == before.encode()
         assert record.restored(after.encode() + b" ") is None and record.restored(None) is None
+        kept = sum(len(cut.removed) + len(cut.inserted) for cut in record.cuts)
+        assert kept == len(before) - len(after) or any(cut.inserted for cut in record.cuts), (before, after)
 
 
 def test_the_command_line_prints_one_object_and_the_exit_code_follows_ok(
@@ -338,3 +484,90 @@ def test_a_codemode_key_the_person_added_survives_connect_upgrade_and_setup(prof
     path.write_text('{\n  "theme": "dark"\n}\n')
     ok(clients.resume())
     assert servers(path)["dos-win-mcp"] == current
+
+
+# --- What else is in the state folder: setup runs both commands for everyone --------------
+
+BROKEN_LEDGERS = [
+    b"not json",
+    b'[{"path": "C:\\\\Users\\\\x\\\\.codex\\\\config.toml", "owners": ["a-client-from-a-later-version"]}]',
+]
+
+
+def _held() -> Any:
+    """The registration lock, held as another dos-win-mcp process would hold it."""
+    return ledger.lock()
+
+
+@pytest.mark.parametrize("codex", BROKEN_LEDGERS)
+def test_without_opencode_neither_command_reads_a_ledger_or_takes_the_lock(profile: Profile, codex: bytes) -> None:  # noqa: F811
+    """A computer that never had OpenCode: an upgrade must end as it did before these commands existed."""
+    profile.state.mkdir()
+    (profile.state / "client-registrations.json").write_bytes(codex)
+    (profile.state / "opencode-registrations.json").write_bytes(b"not json either")
+    with pytest.raises(clients.common.ClientError):
+        ledger.Ledger()  # what Connect for Codex would say; not these commands' business
+    with _held():
+        with pytest.raises(clients.common.ClientError, match="in progress"), ledger.lock():
+            pass
+        assert ok(clients.resume()) == {"ok": True, "changed": False, "files": [], "issues": [],
+                                        "message": "Nothing was waiting to be put back."}
+        suspended = clients.suspend()
+    # Suspend names the OpenCode ledger it could not read, in case a file it listed keeps the relay
+    # open. That is a note for setup's files-in-use message, never an error of setup's.
+    assert not suspended["ok"] and not suspended["changed"] and "opencode-registrations.json" in suspended["message"]
+    assert "that file" not in suspended["message"] and "client-registrations.json" not in suspended["message"]
+    (profile.state / "opencode-registrations.json").unlink()
+    with _held():
+        assert ok(clients.suspend())["message"] == "dos-win-mcp is not registered with OpenCode Desktop."
+    assert (profile.state / "client-registrations.json").read_bytes() == codex
+    assert not (profile.state / RECORD).exists()
+
+
+def test_resume_with_nothing_on_record_does_not_make_the_state_folder(profile: Profile) -> None:  # noqa: F811
+    assert ok(clients.suspend()) and ok(clients.resume())
+    assert not profile.state.exists()
+
+
+@pytest.mark.parametrize("codex", BROKEN_LEDGERS)
+def test_a_codex_ledger_that_cannot_be_read_does_not_stop_opencode(profile: Profile, codex: bytes) -> None:  # noqa: F811
+    profile.state.mkdir()
+    (profile.state / "client-registrations.json").write_bytes(codex)
+    path = registered(profile)  # Connect
+    before = personalised(path)
+    assert ok(clients.suspend())["files"] == [str(path)] and path.read_bytes() == JSONC
+    assert ok(clients.resume())["files"] == [str(path)] and path.read_bytes() == before
+    ok(clients.disconnect("opencode-desktop"))
+    assert path.read_bytes() == JSONC and (profile.state / "client-registrations.json").read_bytes() == codex
+
+
+def test_an_opencode_ledger_that_cannot_be_read_still_lets_the_entry_out(profile: Profile) -> None:  # noqa: F811
+    path = registered(profile)
+    before = path.read_bytes()
+    (profile.state / "opencode-registrations.json").write_bytes(b"not json")
+    assert ok(clients.suspend())["files"] == [str(path)]  # the file OpenCode reads now is still looked at
+    assert ok(clients.resume())["files"] == [str(path)] and path.read_bytes() == before
+    assert (profile.state / "opencode-registrations.json").read_bytes() == b"not json"
+
+
+def test_a_held_lock_is_reported_as_what_it_is(profile: Profile) -> None:  # noqa: F811
+    path = registered(profile)
+    before = path.read_bytes()
+    with _held():
+        result = clients.suspend()
+    assert not result["ok"] and result["error"] == "busy" and not result["changed"]
+    assert "that file" not in result["message"] and path.read_bytes() == before
+    ok(clients.suspend())
+    with _held():
+        result = clients.resume()  # something is on record now, so this one has to wait its turn
+    assert not result["ok"] and result["error"] == "busy" and (profile.state / RECORD).exists()
+    assert ok(clients.resume())["changed"] and path.read_bytes() == before
+
+
+def test_a_file_that_cannot_be_read_says_what_to_do_in_that_file(profile: Profile) -> None:  # noqa: F811
+    profile.opencode = ["2.4.2"]
+    broken = config(profile, "opencode.json", b"{ not json")
+    result = clients.suspend()
+    assert not result["ok"] and result["error"] == "unreadable_config" and not result["changed"]
+    assert str(broken) in result["message"]
+    assert result["message"].endswith("If that file has a dos-win-mcp server, remove it there.")

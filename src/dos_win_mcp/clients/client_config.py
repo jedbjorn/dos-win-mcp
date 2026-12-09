@@ -269,14 +269,22 @@ class OpenCodeConfig:
                 snippet=True,
             ) from exc
 
-    def edit(self, entry: dict[str, Any] | None) -> bytes:
+    def source(self) -> tuple[str, str] | None:
+        """Our server as this file writes it: its characters, and the white space that starts its line."""
+        return jsonc.source(self.text, OPENCODE_SERVER)
+
+    def edit(self, entry: dict[str, Any] | None, source: tuple[str, str] | None = None) -> bytes:
         """The file with our server set to *entry*, or removed when ``None``.
 
         An entry that is already there keeps its place: only the keys that differ are written,
-        so the other keys, and any comment between them, stay.
+        so the other keys, and any comment between them, stay. With *source*, what :meth:`source`
+        gave for a file that had *entry*, the entry is written in those characters, so the comments
+        inside it come along; characters that do not read as *entry* are refused.
         """
         try:
             text = self._edited(entry)
+            if source is not None:
+                text = jsonc.with_source(text, OPENCODE_SERVER, *source)
             # The edit is a splice of text. Read it back, and refuse a result that says anything else.
             if _pruned(jsonc.loads(text)) != _pruned(self._expected(entry)):
                 raise ValueError("the edit did not read back as intended")

@@ -547,6 +547,25 @@ def test_a_comment_between_a_value_and_its_comma_stays_when_the_value_goes() -> 
     assert jsonc.remove('{"a": 1 \n , "b": 2}', ["a"]) == '{"b": 2}'
 
 
+def test_a_value_moves_to_another_text_in_the_characters_it_was_written_in() -> None:
+    written = '{\r\n    "type": "local", // mine\r\n    /* two\r\n       lines */ "command": ["x", "attach"]\r\n  }'
+    text = '{\r\n "mcp": {"servers": {\r\n  "dos-win-mcp": ' + written + '\r\n }}\r\n}\r\n'
+    assert jsonc.source(text, PATH) == (written, "  ")
+    assert jsonc.source(text, ["mcp", "servers", "other"]) is None and jsonc.source("", PATH) is None
+    assert jsonc.source("[1]", PATH) is None and jsonc.source('{"mcp": 1}', PATH) is None
+
+    # Into a file indented with tabs and ended with line feeds: each line moves, the comments come along.
+    target = jsonc.set_value('{\n\t"mcp": {\n\t\t"servers": {\n\t\t\t"x": {}\n\t\t}\n\t}\n}\n', PATH, ENTRY)
+    moved = jsonc.with_source(target, PATH, written, "  ")
+    assert jsonc.loads(moved)["mcp"]["servers"] == {"x": {}, "dos-win-mcp": {"type": "local", "command": ["x", "attach"]}}
+    assert ('\t\t\t"dos-win-mcp": {\n\t\t\t  "type": "local", // mine\n'
+            '\t\t\t  /* two\n\t\t\t     lines */ "command": ["x", "attach"]\n\t\t\t}\n') in moved
+    # Back where it came from it is what it was, to the character.
+    assert jsonc.with_source(jsonc.set_value(jsonc.remove(text, PATH), PATH, ENTRY), PATH, written, "  ") == text
+    with pytest.raises(jsonc.JsoncError):
+        jsonc.with_source("{}", PATH, written, "")
+
+
 def test_an_emptied_object_with_a_comment_before_its_brace_stays() -> None:
     kept = '{"mcp" /* my servers */ : {}, "theme": "dark"}'
     assert jsonc.remove_if_empty(kept, ["mcp"]) == kept

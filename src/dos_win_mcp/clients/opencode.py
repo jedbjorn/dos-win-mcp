@@ -21,6 +21,10 @@ Because the background server outlives the window, quitting OpenCode does not fr
 install's files for setup. :func:`suspend` takes our entry out for the length of an upgrade or
 an uninstall and :func:`resume` puts it back as it was; see :mod:`suspension`.
 
+OpenCode's files have their own ledger and are written under the lock alone (``ledger.lock``):
+nothing here reads the Codex ledger, so one that cannot be read stops neither OpenCode's
+Connect nor setup.
+
 Version 1 kept servers directly under ``mcp`` and is not supported: an install older than
 :data:`MINIMUM_MAJOR` is listed as installed, with a sentence saying to update it, and Connect
 refuses. Only the major number is compared, so no later release needs a change here.
@@ -47,7 +51,7 @@ from .common import (
     is_ours,
     upgraded_entry,
 )
-from .ledger import OPENCODE_LEDGER, OPENCODE_OWNERS, Claim, Ledger, edit_lock
+from .ledger import OPENCODE_LEDGER, OPENCODE_OWNERS, Claim, Ledger, lock
 
 CLIENT_ID = "opencode-desktop"
 NAME = "OpenCode Desktop"
@@ -210,8 +214,11 @@ def connect() -> tuple[str, bool]:
         )
     if old:
         raise ClientError(old, NOT_SUPPORTED)
-    with edit_lock():
+    with lock():
         ledger = _ledger()
+        # What setup took out and has not put back goes back first, so that the entry Connect then
+        # brings up to date is the person's own, with the keys and comments they gave it.
+        back = _reinstate()
         configs = _configs(", then retry")
         holders = [config for config in configs if config.entry is not MISSING]
         # Without an entry of ours: the file OpenCode's own "mcp add --global" would write.
@@ -243,11 +250,11 @@ def connect() -> tuple[str, bool]:
             with suppress(ClientError):
                 _save(ledger)
             raise
-        # Connected by hand: nothing setup took out is still owed. The entry is written, so a record
-        # that cannot be deleted does not make this a failure; resume finds the entry and drops it.
+        # Nothing setup took out is owed now. What is left is a record nobody could read; the entry is
+        # written, so a record that cannot be deleted does not make this a failure.
         with suppress(ClientError):
             suspension.forget()
-    if not plans:
+    if not plans and not back:
         return f"dos-win-mcp is already registered with {NAME}. {RESTART}", False
     return f"Registered dos-win-mcp with {NAME}. {RESTART}", True
 
@@ -275,7 +282,7 @@ def _remove(path: Path, created: bool = False) -> tuple[bool, str | None]:
 def disconnect() -> tuple[str, bool]:
     """Take our entry out of each of OpenCode's files. One that cannot be read does not keep the other."""
     changed, notes, done, failed = False, [], [], []
-    with edit_lock():
+    with lock():
         ledger = _ledger()
         # First, while nothing has changed: a record left behind would put the entry back later.
         suspension.forget()
@@ -310,7 +317,7 @@ def uninstall() -> list[str]:
     """Remove our entry from every OpenCode file we registered in, and the current ones."""
     issues: list[str] = []
     try:
-        with edit_lock():
+        with lock():
             ledger = _ledger()
             paths = [claim.path for claim in ledger.claims]
             paths += [path for path in files() if not ledger.claim(path)]
@@ -340,28 +347,48 @@ def _registered_in(ledger: Ledger) -> list[Path]:
     return [claim.path for claim in ledger.claims] + [path for path in files() if not ledger.claim(path)]
 
 
+def _holding(paths: list[Path]) -> tuple[list[tuple[OpenCodeConfig, bytes]], list[ClientError]]:
+    """Each of *paths* that has our entry, with the file as it is without it; and what could not be read."""
+    plans, issues = [], []
+    for path in paths:
+        try:
+            config = OpenCodeConfig(path)
+            if _ours(config.entry):
+                plans.append((config, config.edit(None)))
+        except ClientError as exc:
+            issues.append(ClientError(
+                f"{exc.message} If that file has a {SERVER_NAME} server, remove it there.", exc.code))
+    return plans, issues
+
+
 def suspend() -> tuple[list[Path], list[ClientError]]:
     """Take our entry out of OpenCode's files so its background server closes the relay.
 
     Returns the files changed and what could not be done. :func:`resume` puts each entry back.
     An entry named like ours that starts something else is not ours and stays. The ledger and
     the backup kept by Connect stay too: the registration is only out of the way.
+
+    Setup runs this on every upgrade and uninstall, for people who never had OpenCode too. So it
+    first looks without the lock, and where no file has our entry it is done: no lock is taken
+    and no record read, and a ledger that cannot be read only means the files of OpenCode's
+    present folder are the ones looked at.
     """
     done: list[Path] = []
-    issues: list[ClientError] = []
-    with edit_lock():
+    try:
+        paths, unread = _registered_in(_ledger()), None
+    except ClientError as exc:
+        paths, unread = files(), exc
+    plans, issues = _holding(paths)
+    if not plans:
+        # The ledger may have named a file in another folder: say so, in case the relay stays open.
+        return done, issues + ([unread] if unread else [])
+    with lock():
         pending = suspension.Pending()
-        plans = []
-        for path in _registered_in(_ledger()):
-            try:
-                config = OpenCodeConfig(path)
-                if _ours(config.entry):
-                    plans.append((config, config.edit(None)))
-            except ClientError as exc:
-                issues.append(exc)
+        plans, issues = _holding(paths)  # again: no other dos-win-mcp process is writing now
         # Recorded before the files change, so a file is never without both its entry and its record.
         for config, content in plans:
-            pending.add(suspension.Suspended.taken(config.path, config.original or b"", content, config.entry))
+            pending.add(suspension.Suspended.taken(
+                config.path, config.original or b"", content, config.entry, config.source()))
         pending.save()
         for config, content in plans:
             try:
@@ -380,24 +407,61 @@ def _put_back(record: suspension.Suspended) -> bool:
     current = client_config.read(record.path)
     whole = record.restored(current)
     if whole is None:
-        # The file changed since: the entry goes back as a value, after the servers there now.
+        # The file changed since: the entry goes back after the servers there now, in the characters
+        # it was written in. Should those not read as the entry any more, its value is written.
         config = OpenCodeConfig(record.path)
         if config.entry is not MISSING:
             return False
-        current, whole = config.original, config.edit(record.entry)
+        current = config.original
+        if record.text is not None:
+            with suppress(ClientError):
+                whole = config.edit(record.entry, (record.text, record.indent))
+        if whole is None:
+            whole = config.edit(record.entry)
     client_config.write(record.path, current, whole, backup=False)
     return True
+
+
+def _reinstate() -> bool:
+    """For Connect, under the lock: put back what is on record. Whether a file changed.
+
+    A file OpenCode reads now must take its entry back, or Connect stops: it would otherwise write
+    a plain entry over the keys the person had. A file from a folder OpenCode has left is tried and
+    then let go, since Connect settles the registration either way. A record that cannot be read
+    puts nothing back; the caller removes it once the entry is written.
+    """
+    try:
+        pending = suspension.Pending()
+    except ClientError:
+        return False
+    changed = False
+    try:
+        for record in list(pending.records):
+            try:
+                changed |= _put_back(record)
+            except (ClientError, OSError) as exc:
+                if any(suspension.same(record.path, path) for path in files()):
+                    raise exc if isinstance(exc, ClientError) else ClientError(
+                        f"Could not update {record.path}.") from exc
+            pending.drop(record.path)
+    finally:
+        with suppress(ClientError):
+            pending.save()
+    return changed
 
 
 def resume() -> tuple[list[Path], list[ClientError]]:
     """Put back every entry :func:`suspend` took out. Returns the files changed and what failed.
 
     A file nobody changed in between is byte for byte what it was. An entry that could not be
-    put back stays on record for the next attempt.
+    put back stays on record for the next attempt. With nothing on record there is nothing to
+    do, and neither the lock nor a ledger is touched: setup runs this after every install.
     """
     done: list[Path] = []
     issues: list[ClientError] = []
-    with edit_lock():
+    if not suspension.waiting():
+        return done, issues
+    with lock():
         pending = suspension.Pending()
         for record in list(pending.records):
             try:

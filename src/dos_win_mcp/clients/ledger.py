@@ -84,8 +84,12 @@ class Ledger:
 
 
 @contextmanager
-def edit_lock() -> Iterator[Ledger]:
-    """Serialize dos-win-mcp's own processes, with the lock released on process exit."""
+def lock() -> Iterator[None]:
+    """Serialize dos-win-mcp's own processes, with the lock released on process exit.
+
+    Only the lock: a client that keeps its own ledger does not read Codex's, so a Codex ledger
+    that cannot be read does not stop it.
+    """
     path = state_dir() / "client-registrations.lock"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,4 +109,11 @@ def edit_lock() -> Iterator[Ledger]:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             raise ClientError("Another registration is in progress. Try again in a moment.", BUSY) from exc
+        yield
+
+
+@contextmanager
+def edit_lock() -> Iterator[Ledger]:
+    """:func:`lock`, with the Codex ledger read under it."""
+    with lock():
         yield Ledger()
