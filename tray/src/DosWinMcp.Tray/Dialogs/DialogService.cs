@@ -1,5 +1,6 @@
 // Adapted from rst-c src/RST.UI/Dialogs/DialogService.cs (itself from splash-it and gantt-it), same owner.
-// Changes: namespaces; only ShowMessage and Choose (the tray's "Stop the service too?"); a dialog with no owner (the
+// Changes: namespaces; only ShowMessage, Confirm (the update's "Quit the agents first?") and Choose (the tray's "Stop the
+// service too?"); a dialog with no owner (the
 // window is closed, Quit came from the icon's menu) opens centred on the screen and shows in the taskbar.
 
 using System.Windows;
@@ -15,6 +16,13 @@ public sealed class DialogService
 
     public void ShowMessage(string title, string message, string automationId = MessageDialog.MessageId) =>
         Show(new MessageDialog(new MessageDialogModel(title, title, message), automationId));
+
+    /// <summary>A yes-or-cancel question: true when the user clicked <paramref name="confirmText"/>.</summary>
+    public bool Confirm(string title, string heading, string message, string confirmText, string automationId)
+    {
+        var dialog = new MessageDialog(new MessageDialogModel(title, heading, message, confirmText, HasCancel: true), automationId);
+        return Show(dialog) == true && dialog.Choice == DialogChoice.Primary;
+    }
 
     /// <summary>
     /// A three-way choice: <paramref name="primaryText"/> (the default button), <paramref name="secondaryText"/>,
