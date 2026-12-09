@@ -1,9 +1,10 @@
 // dos-win-mcp's own: a file's Authenticode signature, for SignaturePolicy (DosWinMcp.Tray.Core).
 //
-// WinVerifyTrust with the generic Authenticode policy (WINTRUST_ACTION_GENERIC_VERIFY_V2), no UI, no revocation check,
-// and no network (WTD_CACHE_ONLY_URL_RETRIEVAL): the signature, the certificate chain to a trusted root and the
-// timestamp are checked offline, so a check never waits on a certificate server. The signer's name is the leaf
-// certificate's simple name (its CN), as packaging/windows/verify-signatures.ps1 reads it.
+// WinVerifyTrust with the generic Authenticode policy (WINTRUST_ACTION_GENERIC_VERIFY_V2), no UI and no revocation
+// check: the signature, the certificate chain to a trusted root and the timestamp. Windows may fetch a root certificate
+// it does not have yet from Windows Update while it builds the chain, as it does when a signed file is opened; a
+// cache-only check would call a release's own setup invalid on a PC that has not seen that root. The signer's name is
+// the leaf certificate's simple name (its CN), as packaging/windows/verify-signatures.ps1 reads it.
 //
 //   Unsigned  the file has no signature (TRUST_E_NOSIGNATURE with a "no signature" last error, or a file type that
 //             cannot carry one)
@@ -25,7 +26,6 @@ internal sealed class Authenticode : IAuthenticode
     private const uint WTD_CHOICE_FILE = 1;
     private const uint WTD_STATEACTION_VERIFY = 1;
     private const uint WTD_STATEACTION_CLOSE = 2;
-    private const uint WTD_CACHE_ONLY_URL_RETRIEVAL = 0x1000;
     private const int TRUST_E_NOSIGNATURE = unchecked((int)0x800B0100);
     private const int TRUST_E_SUBJECT_FORM_UNKNOWN = unchecked((int)0x800B0003);
     private const int TRUST_E_PROVIDER_UNKNOWN = unchecked((int)0x800B0001);
@@ -50,7 +50,6 @@ internal sealed class Authenticode : IAuthenticode
             data.dwUnionChoice = WTD_CHOICE_FILE;
             data.pFile = filePtr;
             data.dwStateAction = WTD_STATEACTION_VERIFY;
-            data.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL;
             dataPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_DATA>());
             Marshal.StructureToPtr(data, dataPtr, false);
             var action = GenericVerifyV2;

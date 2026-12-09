@@ -57,7 +57,7 @@ An update adds one request to `https://api.github.com/repos/jedbjorn/dos-win-mcp
 | `objects.githubusercontent.com` | The downloads, where GitHub redirects them |
 | `release-assets.githubusercontent.com` | The downloads, where GitHub redirects them |
 
-The app follows a download's redirect only to the last two hosts, and makes no other request.
+The app follows a download's redirect only to the last two hosts, and makes no other request. To check the installer's signature it asks Windows, which may fetch a root certificate it does not have yet from Windows Update, as it does when you open a signed file.
 
 ## Files
 
