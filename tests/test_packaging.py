@@ -15,6 +15,19 @@ def test_setup_closes_the_tray_by_the_window_name_the_tray_uses():
     assert f"TrayWindowName = '{tray}';" in setup
 
 
+def test_uninstall_removes_the_tray_updates_folder_and_setup_never_closes_the_updater():
+    setup = (ROOT / "packaging" / "windows" / "setup.iss").read_text(encoding="utf-8")
+    paths = (ROOT / "tray" / "src" / "DosWinMcp.Tray.Core" / "Settings" / "TrayPaths.cs").read_text(encoding="utf-8")
+    updates = re.search(r'UpdatesDir => Path\.Combine\(StateDir, "([^"]+)"\)', paths).group(1)
+    uninstall = setup.split("[UninstallDelete]", 1)[1].split("\n[", 1)[0]
+    assert f'Type: filesandordirs; Name: "{{localappdata}}\\dos-win-mcp\\{updates}"' in uninstall
+    # Setup closes the tray by its exe name; the updater copy runs under another one.
+    tray = re.search(r'ExeName = "([^"]+)"', paths).group(1)
+    updater = re.search(r'UpdaterExeName = "([^"]+)"', paths).group(1)
+    assert tray != updater
+    assert tray in setup and updater not in setup
+
+
 def _build_script():
     pytest.importorskip("tomllib")
     spec = importlib.util.spec_from_file_location("dwm_build", ROOT / "packaging" / "windows" / "build.py")

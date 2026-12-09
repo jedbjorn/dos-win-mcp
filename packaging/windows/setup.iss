@@ -79,6 +79,8 @@ Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\tray"
 Type: dirifempty; Name: "{app}\bin"
 Type: dirifempty; Name: "{app}"
+; The tray's updater copy, downloaded setups and their logs: removed also when the state folder is kept.
+Type: filesandordirs; Name: "{localappdata}\dos-win-mcp\updates"
 
 #ifdef HaveTray
 [Icons]
