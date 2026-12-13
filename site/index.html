@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dos-win-mcp — Windows desktop MCP server for AI agents | Designs/OS</title>
+  <meta name="description" content="Give an AI agent numbered screenshots of Windows apps, let it click and type, and check what changed. Download the free, open-source MCP server from Designs/OS.">
+  <meta name="theme-color" content="#070a10">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://dos-win-mcp.designs-os.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Designs/OS">
+  <meta property="og:url" content="https://dos-win-mcp.designs-os.com/">
+  <meta property="og:title" content="dos-win-mcp — Windows desktop MCP server for AI agents">
+  <meta property="og:description" content="Give your agent a numbered view of a Windows app. It can click, type and see what changed after each action.">
+  <meta property="og:image" content="https://dos-win-mcp.designs-os.com/assets/share.jpg">
+  <meta property="og:image:alt" content="dos-win-mcp from Designs/OS with the Agents page showing Claude Desktop connected">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://dos-win-mcp.designs-os.com/assets/share.jpg">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context":"https://schema.org",
+    "@type":"SoftwareApplication",
+    "@id":"https://dos-win-mcp.designs-os.com/#app",
+    "name":"dos-win-mcp",
+    "description":"An open-source Model Context Protocol server for AI agents to see and control Windows desktop applications.",
+    "url":"https://dos-win-mcp.designs-os.com/",
+    "applicationCategory":"DeveloperApplication",
+    "operatingSystem":"Windows",
+    "publisher":{"@type":"Organization","@id":"https://designs-os.com/#org","name":"Designs/OS","url":"https://designs-os.com/"},
+    "sameAs":"https://github.com/jedbjorn/dos-win-mcp",
+    "downloadUrl":"https://github.com/jedbjorn/dos-win-mcp/releases/latest/download/dos-win-mcp-setup.exe",
+    "screenshot":"https://dos-win-mcp.designs-os.com/assets/agents.png",
+    "license":"https://opensource.org/licenses/MIT",
+    "isAccessibleForFree":true,
+    "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}
+  }
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<main>
+<div class="opening">
+  <header class="wrap">
+    <a class="brand" href="https://designs-os.com/"><img src="assets/mark.svg" width="32" height="23" alt="">Designs/OS</a>
+    <nav aria-label="Main">
+      <a href="#tools">Tools</a>
+      <a href="#access">Access</a>
+      <a href="#install">Install</a>
+      <a href="https://designs-os.com/benchmarks/dos-win-mcp/">Benchmark ↗</a>
+      <a href="https://github.com/jedbjorn/dos-win-mcp">GitHub ↗</a>
+    </nav>
+  </header>
+  <div id="main">
+    <section class="hero wrap" aria-labelledby="name">
+      <div>
+        <p class="label">Windows desktop MCP server</p>
+        <h1 id="name">dos-win-mcp</h1>
+        <p class="intro">Give your AI agent a numbered screenshot of a Windows app. It can click a button by number, type into a field and see what changed.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/jedbjorn/dos-win-mcp/releases/latest/download/dos-win-mcp-setup.exe">
+            <svg width="17" height="17" viewBox="0 0 17 17" fill="currentColor" aria-hidden="true"><path d="M0 0h8v8H0zM9 0h8v8H9zM0 9h8v8H0zM9 9h8v8H9z"/></svg>
+            Download for Windows
+          </a>
+          <a class="watch" href="https://www.youtube.com/watch?v=LcgP2zOClos"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="10" stroke="currentColor"/><path d="M9 7l6 4-6 4z" fill="currentColor"/></svg>Watch demo</a>
+        </div>
+        <p class="note">Free · MIT license · <a href="#access">Review desktop access</a></p>
+      </div>
+      <figure class="gallery">
+        <a id="preview" href="assets/agents.png"><img src="assets/agents.png" width="836" height="643" fetchpriority="high" alt="Agents page with Claude Desktop connected. Open full screenshot."></a>
+        <figcaption>
+          <span class="switch" hidden>
+            <button type="button" aria-pressed="true" data-page="agents">Agents</button>
+            <button type="button" aria-pressed="false" data-page="activity">Activity</button>
+          </span>
+          <noscript><a href="assets/activity.png">Activity screenshot</a></noscript>
+          <a id="expand" href="assets/agents.png">Full size ↗</a>
+        </figcaption>
+      </figure>
+    </section>
+    </div>
+</div>
+<div class="wrap">
+  <section class="spread" id="tools">
+    <div>
+      <p class="label">Four MCP tools</p>
+      <h2>From the first click<br>to the <em>last check.</em></h2>
+      <p>The Model Context Protocol (MCP) connects your agent to the desktop. Ask it to open a settings dialog, read the current units and close it without saving.</p>
+      <figure>
+        <video width="706" height="462" controls muted playsinline preload="metadata" src="assets/fixture-dialog.mp4" aria-label="Silent test recording of the Project Units dialog opening and closing"></video>
+        <figcaption>In the project’s test app, a Python script opens and closes Project Units. Silent recording, 5.7 seconds.</figcaption>
+      </figure>
+    </div>
+    <dl>
+      <dt>observe</dt>
+      <dd>List open windows, then pick one. The agent gets a screenshot with numbered controls and a matching text list.</dd>
+      <dt>act</dt>
+      <dd>Click the number for Project Units. The reply includes the new dialog. The agent can also group several inputs and get one screenshot at the end.</dd>
+      <dt>wait</dt>
+      <dd>Wait for the dialog to close. The agent learns whether it closed before the timeout and how long it took.</dd>
+      <dt>execute_script</dt>
+      <dd>For repeated tasks, run Python against Windows UI Automation. A script can read a whole table, check the result and return JSON and screenshots.</dd>
+    </dl>
+  </section>
+</div>
+<div class="paper">
+  <section class="spread wrap" id="access">
+    <div>
+      <p class="label">Before you install</p>
+      <h2>What can an<br>agent <em>access?</em></h2>
+      <p>Use a dedicated virtual machine or a PC where you’re the only user. The agent can see and use any window and run arbitrary Python with your Windows account’s permissions, including reading and writing files.</p>
+      <a href="https://github.com/jedbjorn/dos-win-mcp#safety-model">Read the safety model ↗</a>
+    </div>
+    <div>
+      <h3>Who can connect?</h3>
+      <p>The service listens on 127.0.0.1. The MCP endpoint has no authentication. Other local users, programs and web pages served from localhost can control the desktop too. Keep the port on loopback.</p>
+      <h3>What data leaves the PC?</h3>
+      <p>Screenshots and window text can go to your agent’s model provider. The service keeps the last 200 call summaries in memory for the Activity tab, excluding typed text, keys, code and images.</p>
+      <h3>How do I stop it?</h3>
+      <p>Open the app from the notification area. <strong>Pause agents</strong> blocks new calls. Choose <strong>Stop current action</strong> to interrupt a running call. You can also shut down the service.</p>
+    </div>
+  </section>
+</div>
+<section class="spread wrap" id="install">
+  <div>
+    <p class="label">Installation</p>
+    <h2>Connect your <em>agent.</em></h2>
+    <p>Sign in to Windows and keep the desktop unlocked. User mode includes Python and needs no administrator rights.</p>
+    <a class="button" href="https://github.com/jedbjorn/dos-win-mcp/releases/latest">Get the latest release ↗</a>
+    <p class="note">Tested on Windows 10 22H2. The benchmark ran on Windows 11 with an earlier build. The installer and tray app haven’t been tested on Windows 11.</p>
+  </div>
+  <ol>
+    <li><h3>Verify the installer</h3>Download <code>dos-win-mcp-setup.exe</code>. Under Properties → Digital Signatures, look for AnJ Arch-Tech LLC. The release includes SHA256SUMS.txt for a checksum comparison.</li>
+    <li><h3>Run setup in User mode</h3>The installer starts the service for your account. On the Agents page, choose Connect for Claude Desktop, Claude Code, Codex CLI, the ChatGPT app or OpenCode Desktop 2+.</li>
+    <li><h3>Restart your client</h3>Quit fully and reopen it. OpenCode picks up the change automatically and needs a model that accepts images. The ChatGPT app lists the server after setup. Tool calls from a ChatGPT conversation are still unverified.</li>
+    <li><h3>Try a read-only task</h3>Open a blank Notepad window and ask your agent, “Use dos-win-mcp to list the controls in Notepad without clicking or typing.”</li>
+  </ol>
+</section>
+<section class="spread wrap" id="results">
+  <div>
+    <p class="label">Project benchmark</p>
+    <h2>27 of 27 <em>runs passed.</em></h2>
+    <p>We ran nine Windows tasks three times on a pre-release build of 0.2.0. Four tasks used our own test app. Other tools ran once each on the previous day, so direct comparisons have limits.</p>
+    <a href="https://designs-os.com/benchmarks/dos-win-mcp/">See the results and method ↗</a>
+  </div>
+  <nav aria-label="Documentation">
+    <a href="https://github.com/jedbjorn/dos-win-mcp/blob/main/docs/install.md">Installation and removal</a>
+    <a href="https://github.com/jedbjorn/dos-win-mcp/blob/main/docs/usage.md">Other MCP clients and SSH</a>
+    <a href="https://github.com/jedbjorn/dos-win-mcp/blob/main/src/dos_win_mcp/reference.md">Python API reference</a>
+    <a href="https://github.com/jedbjorn/dos-win-mcp/blob/main/docs/updates.md">Updates and release checks</a>
+    <a href="https://designs-os.com/blog/dos-win-mcp/">The story behind dos-win-mcp</a>
+  </nav>
+</section>
+</main>
+<footer class="wrap">
+  <a class="brand" href="https://designs-os.com/"><img src="assets/mark.svg" width="32" height="23" alt="">Designs/OS</a>
+  <a href="https://github.com/jedbjorn/dos-win-mcp/blob/main/SECURITY.md">Security</a>
+  <a href="https://github.com/jedbjorn/dos-win-mcp/blob/main/LICENSE">MIT license</a>
+  <a href="https://github.com/jedbjorn/dos-win-mcp">GitHub ↗</a>
+</footer>
+<script src="gallery.js"></script>
+</body>
+</html>

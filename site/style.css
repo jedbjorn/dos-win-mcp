@@ -1,0 +1,109 @@
+@font-face{font-family:"Instrument Serif";src:url("fonts/instrument-serif-latin-400-normal.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Instrument Serif";src:url("fonts/instrument-serif-latin-400-italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:"Instrument Sans";src:url("fonts/instrument-sans-latin-wght-normal.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
+@font-face{font-family:"DM Mono";src:url("fonts/dm-mono-latin-400-normal.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+
+:root {
+  --night:#070a10;
+  --paper:#f3efe6;
+  --blue:#a8cdff;
+  --line:#ffffff30;
+  --serif:"Instrument Serif",Georgia,serif;
+  --mono:"DM Mono",monospace;
+}
+* {box-sizing:border-box}
+body {margin:0; background:var(--night); color:#c1c8d4; font:17px/1.58 "Instrument Sans",system-ui,sans-serif}
+.wrap {width:min(89%,1320px); margin:auto}
+a {color:var(--blue); text-underline-offset:.25em}
+a:hover {text-decoration-thickness:2px}
+:focus-visible {outline:3px solid currentColor; outline-offset:4px}
+.skip {position:absolute; left:10px; top:-100px; background:var(--night); padding:10px; z-index:2}
+.skip:focus {top:10px}
+header,footer,.brand,header nav,.watch,.actions,.button,.gallery figcaption {display:flex; align-items:center}
+header,footer {gap:24px; padding:25px 0}
+header {border-bottom:1px solid var(--line)}
+.brand {font:23px var(--serif); color:var(--paper); gap:12px; margin-right:auto}
+header nav {gap:clamp(16px,2.4vw,36px)}
+header nav, .label {font:12px/1.5 var(--mono); letter-spacing:.12em; text-transform:uppercase}
+header a, footer a,.actions a,.gallery a,#results nav a {text-decoration:none; color:inherit}
+header a:hover,footer a:hover,.gallery a:hover,.watch:hover,#results nav a:hover {color:white}
+.opening {isolation:isolate; position:relative; overflow:hidden; background:radial-gradient(ellipse at 87% 68%,#233c64,transparent 58%); border-bottom:1px solid var(--line)}
+.opening::before,.opening::after {
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:linear-gradient(112deg,transparent 47%,#34568b35 56.9%,#87bcff73 57%,#3860a327 57.15%,transparent 65%),
+             linear-gradient(112deg,transparent 50%,#578dea63 62%,#8cbeffcf 62.1%,#3e6ba976 62.25%,transparent 73%),
+             linear-gradient(112deg,transparent 56%,#70adff99 73%,#234677 73.1%,transparent 88%);
+  mask-image:linear-gradient(transparent,black 35%,black 89%,#0007);
+}
+.opening::after {transform:translateX(21%); opacity:.8}
+.hero,.spread {display:grid; grid-template-columns:45% 49%; gap:6%; align-items:center; padding:clamp(80px,8vw,130px) 0}
+.hero {padding:clamp(76px,7vw,114px) 0}
+.label {margin:0; color:var(--blue)}
+.label:before {content:""; display:inline-block; width:24px; height:1px; background:currentColor; vertical-align:middle; margin-right:12px}
+h1,h2,h3 {color:var(--paper); margin:0}
+h1,h2 {font:400 clamp(50px,5.25vw,78px)/1 var(--serif); letter-spacing:-.03em; margin:24px 0}
+h1 {font-size:min(8.35vw,124px); letter-spacing:-.045em; margin:18px 0 24px; white-space:nowrap}
+em {color:var(--blue)}
+.intro {font-size:clamp(19px,1.56vw,24px); max-width:39ch; line-height:1.48}
+.actions {flex-wrap:wrap; gap:20px 26px; margin:36px 0 0}
+.actions,.button {font-size:16px; font-weight:600; color:var(--paper)}
+.button,.watch {gap:11px}
+.button,.actions .button {display:inline-flex; background:var(--paper); border-radius:6px; padding:14px 21px; text-decoration:none; color:var(--night)}
+.button:hover {background:var(--blue)}
+.note,figcaption,footer {font-size:14px; color:#abb6c8}
+.note {margin:18px 0 0}
+figure,dl,dd,ol {margin:0}
+.gallery {position:relative; margin-bottom:-48px}
+.gallery img,video {display:block; width:100%; height:auto; border-radius:9px}
+.gallery img {box-shadow:0 20px 60px #0006,0 0 0 1px #ffffff38}
+.gallery img:hover {box-shadow:0 20px 60px #0006,0 0 0 2px var(--blue)}
+.gallery figcaption {justify-content:space-between; color:#e4edff; margin-top:10px; font-weight:500}
+button {border:0; padding:7px 0; margin-right:18px; font:inherit; background:none; color:#c6d8f6; cursor:pointer; border-bottom:2px solid transparent}
+button[aria-pressed=true], button:hover {color:white; border-color:currentColor}
+.spread {align-items:start}
+.spread p:not(.label) {max-width:48ch; margin:18px 0 26px}
+.spread figure {max-width:420px; margin-top:36px}
+figcaption {margin-top:12px}
+dl {counter-reset:tool}
+dt {counter-increment:tool; font:22px var(--mono); color:var(--blue); padding:23px 0 10px; border-top:1px solid var(--line)}
+dt:before {content:"0" counter(tool); margin-right:24px; font:13px var(--mono); color:#acb4c1}
+dd {margin-left:40px}
+dd:not(:last-child) {margin-bottom:26px}
+.paper {--blue:#24539b; --paper:var(--night); background:#f3efe6; color:#343941}
+h3 {font-size:21px; font-weight:600; line-height:1.3; margin-bottom:8px}
+#access h3+p {margin:0 0 28px}
+ol {padding:0 0 0 24px}
+li {padding-left:12px}
+li::marker {color:var(--blue); font:16px var(--mono)}
+li+li {margin-top:24px}
+code {font:15px var(--mono); color:var(--blue); overflow-wrap:anywhere}
+#results,footer {border-top:1px solid var(--line)}
+#results nav a {display:flex; justify-content:space-between; gap:18px; padding:16px 0; border-bottom:1px solid var(--line)}
+#results nav a:after {content:"↗"; color:var(--blue)}
+@media(max-width:1020px) {
+  .actions {font-size:15px; gap:16px}
+  .actions .button {padding:12px 15px}
+  header nav,.label {font-size:11px}
+}
+@media(max-width:870px) {
+  .hero,.spread {grid-template-columns:100%; gap:46px; padding:60px 0}
+  .wrap {width:min(88%,620px)}
+  .gallery {margin:0}
+  .opening::before,.opening::after {mask-image:linear-gradient(transparent 40%,black 70%,#0005)}
+  h1 {font-size:min(18vw,112px)}
+  h2 {font-size:clamp(47px,11vw,70px)}
+  header nav a:nth-child(-n+2),header nav a:nth-child(4) {display:none}
+  .spread figure {max-width:none}
+  .spread p:last-child,#access h3+p:last-child {margin-bottom:0}
+  footer {flex-wrap:wrap; gap:14px}
+}
+@media(max-width:530px) {
+  .actions {flex-direction:column; align-items:start; gap:22px}
+  .actions .button {padding:14px 20px}
+  header {gap:10px; padding:20px 0}
+  .brand {font-size:21px; gap:8px}
+  footer .brand {width:100%}
+  .note {font-size:13px}
+  .hero {padding-top:48px}
+  dd {margin-left:0}
+}

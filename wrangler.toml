@@ -1,0 +1,13 @@
+# Static product site. The Windows application and its releases are built separately.
+name = "dos-win-mcp-site"
+compatibility_date = "2026-12-13"
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "dos-win-mcp.designs-os.com", custom_domain = true },
+]
+
+[assets]
+directory = "./site"
+not_found_handling = "404-page"

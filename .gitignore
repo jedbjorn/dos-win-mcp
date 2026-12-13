@@ -10,3 +10,6 @@ dist/
 trial-results/
 shared/
 /showdown-results.zip
+
+# Local Cloudflare site preview
+.wrangler/

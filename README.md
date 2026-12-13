@@ -2,6 +2,8 @@
 
 **Let an AI agent see and drive a Windows desktop through MCP: numbered screenshots, clicks and typing that report what changed, waits that say whether something happened, and Python scripts for the rest.**
 
+[Product site](https://dos-win-mcp.designs-os.com/) · [Nine-task benchmark and CSV data](https://designs-os.com/benchmarks/dos-win-mcp/)
+
 **[Download the installer: `dos-win-mcp-setup.exe`](https://github.com/jedbjorn/dos-win-mcp/releases/latest/download/dos-win-mcp-setup.exe)** · **[Latest release: notes, wheel and `SHA256SUMS.txt`](https://github.com/jedbjorn/dos-win-mcp/releases/latest)**
 
 [![Windows installer](https://github.com/jedbjorn/dos-win-mcp/actions/workflows/windows-installer.yml/badge.svg)](https://github.com/jedbjorn/dos-win-mcp/actions/workflows/windows-installer.yml)
